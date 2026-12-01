@@ -137,13 +137,29 @@ globalThis.fetch = async (url, init) => { gemini = { url: String(url), auth: ini
 r = await vAi.POST(new Request(`${O}/api/ai/chat`, { method: "POST", headers: { origin: O, cookie: "fizz_uid=qrstuvwxyz12345678", "x-forwarded-for": "5.6.7.8" }, body: JSON.stringify({ messages: [{ role: "user", content: "hi" }] }) }));
 assert.equal(r.status, 200);
 assert.deepEqual(gemini, { url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", auth: "Bearer AIza-fake", model: "gemini-3.8-flash" });
-// busy model: retried, then falls back to FIZZ_FALLBACK_MODELS
+// busy model: retried with a back-off (1s, 3s), then falls back to FIZZ_FALLBACK_MODELS and says so in a header
 process.env.FIZZ_FALLBACK_MODELS = "backup-model";
 const tried = [];
 globalThis.fetch = async (url, init) => { const m = JSON.parse(init.body).model; tried.push(m); return m === "backup-model" ? new Response("data: [DONE]\n\n") : new Response('{"error":{"message":"high demand"}}', { status: 503 }); };
 r = await vAi.POST(new Request(`${O}/api/ai/chat`, { method: "POST", headers: { origin: O, cookie: "fizz_uid=qrstuvwxyz12345678", "x-forwarded-for": "5.6.7.8" }, body: JSON.stringify({ messages: [{ role: "user", content: "hi" }] }) }));
 assert.equal(r.status, 200);
-assert.deepEqual(tried, ["gemini-3.8-flash", "gemini-3.8-flash", "backup-model"]);
+assert.deepEqual(tried, ["gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.8-flash", "backup-model"]);
+assert.equal(r.headers.get("x-fizz-switch"), "gemini-3.8-flash|backup-model|busy");
+// a daily / free-tier limit switches at once (no waiting on a model that won't come back today); temperature passes through
+tried.length = 0;
+let sentTemp;
+globalThis.fetch = async (url, init) => { const b = JSON.parse(init.body); tried.push(b.model); sentTemp = b.temperature; return b.model === "backup-model" ? new Response("data: [DONE]\n\n") : new Response('{"error":{"message":"Quota exceeded for metric generate_content_free_tier_requests, limit: 20"}}', { status: 429 }); };
+r = await vAi.POST(new Request(`${O}/api/ai/chat`, { method: "POST", headers: { origin: O, cookie: "fizz_uid=qrstuvwxyz12345678", "x-forwarded-for": "5.6.7.8" }, body: JSON.stringify({ messages: [{ role: "user", content: "hi" }], temperature: 0.3 }) }));
+assert.equal(r.status, 200);
+assert.deepEqual(tried, ["gemini-3.8-flash", "backup-model"]);
+assert.equal(r.headers.get("x-fizz-switch"), "gemini-3.8-flash|backup-model|quota");
+assert.equal(sentTemp, 0.3);
+// a bad request is not retried and not switched
+tried.length = 0;
+globalThis.fetch = async (url, init) => { tried.push(JSON.parse(init.body).model); return new Response('{"error":{"message":"Invalid request"}}', { status: 400, headers: { "retry-after": "1" } }); };
+r = await vAi.POST(new Request(`${O}/api/ai/chat`, { method: "POST", headers: { origin: O, cookie: "fizz_uid=qrstuvwxyz12345678", "x-forwarded-for": "5.6.7.8" }, body: JSON.stringify({ messages: [{ role: "user", content: "hi" }] }) }));
+assert.equal(r.status, 502);
+assert.deepEqual(tried, ["gemini-3.8-flash"]);
 
 // A network-level failure (fetch rejects) should also retry, then use the configured fallback.
 tried.length = 0;
@@ -155,7 +171,7 @@ globalThis.fetch = async (_url, init) => {
 };
 r = await vAi.POST(new Request(`${O}/api/ai/chat`, { method: "POST", headers: { origin: O, cookie: "fizz_uid=qrstuvwxyz12345678", "x-forwarded-for": "5.6.7.8" }, body: JSON.stringify({ messages: [{ role: "user", content: "hi" }] }) }));
 assert.equal(r.status, 200);
-assert.deepEqual(tried, ["gemini-3.8-flash", "gemini-3.8-flash", "backup-model"]);
+assert.deepEqual(tried, ["gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.8-flash", "backup-model"]);
 delete process.env.FIZZ_FALLBACK_MODELS;
 globalThis.fetch = realFetch;
 j = await (await vStatus.GET(new Request(`${O}/api/status`))).json();

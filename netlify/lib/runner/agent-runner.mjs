@@ -59,7 +59,7 @@ async function callModel(messages, onText) {
     res = await fetch(`${input.origin}/api/ai/chat`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-fizz-run": input.token },
-      body: JSON.stringify({ system: input.system, messages, model: input.model || undefined }),
+      body: JSON.stringify({ system: input.system, messages: messages.map(({ role, content }) => ({ role, content })), model: input.model || undefined, temperature: input.temperature ?? undefined }),
       signal: controller.signal,
     });
   } catch (error) {
@@ -68,10 +68,11 @@ async function callModel(messages, onText) {
   }
   if (!res.ok) {
     clearTimeout(timeout);
-    let msg = `The AI service returned an error (${res.status}).`;
-    try { msg = (await res.json()).error?.message || msg; } catch {}
-    throw Object.assign(new Error(msg), { status: res.status });
+    let msg = `The AI service returned an error (${res.status}).`, code = "";
+    try { const j = (await res.json()).error || {}; msg = j.message || msg; code = j.code || ""; } catch {}
+    throw Object.assign(new Error(msg), { status: res.status, code, retryAfter: res.headers.get("retry-after") });
   }
+  const switched = (res.headers.get("x-fizz-switch") || "").split("|");
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let buf = "", text = "", stop = null;
@@ -89,7 +90,8 @@ async function callModel(messages, onText) {
       if (!data || data === "[DONE]") continue;
       let j;
       try { j = JSON.parse(data); } catch { continue; }
-      if (j.error) throw new Error(j.error.message || "The AI service failed.");
+      // An error in the middle of the stream: the provider dropped the reply, so it is worth another try.
+      if (j.error) throw Object.assign(new Error(j.error.message || "The AI service failed."), { status: Number(j.error.code) || 502 });
       // OpenAI-compatible and Anthropic streams.
       const piece = j.choices?.[0]?.delta?.content ?? (j.type === "content_block_delta" ? j.delta?.text : "") ?? "";
       const fin = j.choices?.[0]?.finish_reason || (j.type === "message_delta" ? j.delta?.stop_reason : null);
@@ -104,7 +106,46 @@ async function callModel(messages, onText) {
     clearTimeout(timeout);
     try { reader.releaseLock(); } catch {}
   }
-  return { text, stop };
+  return { text, stop, switched: switched.length === 3 ? C.switchNote(...switched) : "" };
+}
+
+/**
+ * callModel, but a busy, dropped or timed-out call doesn't end the run: it is tried again after 1s, 3s, 9s, 30s and
+ * 60s (or what Retry-After asks). Fizz's AI endpoint itself moves to a fallback model when the owner set some up.
+ * A reply too long for the model's context is shortened once and sent again. `onWait(ms, error)` shows the wait.
+ */
+async function callModelRetrying(messages, onText, onWait) {
+  let shrunk = false;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await callModel(messages, onText);
+    } catch (e) {
+      if (C.isContextOverflow(e) && !shrunk) {
+        shrunk = true;
+        const r = C.shrinkMessages(messages);
+        if (r.changed) { messages.splice(0, messages.length, ...r.messages); continue; }
+      }
+      if (e.code === "quota") throw e; // the user's daily Fizz AI messages are used up: waiting won't help today
+      const next = C.providerRetry({ status: e.status || 0, message: e.message, retryAfter: e.retryAfter, attempt, maxRetries: 5, maxWaitMs: 120_000, backoff: [1000, 3000, 9000, 30_000, 60_000] });
+      if (next.action !== "retry") throw e;
+      await onWait(next.waitMs, e);
+      // Wait in short slices so Stop still works during a long back-off.
+      for (let left = next.waitMs; left > 0; left -= 1000) {
+        if (await stopped()) throw e;
+        await new Promise((ok) => setTimeout(ok, Math.min(1000, left)));
+      }
+    }
+  }
+}
+
+/** Keeps the conversation inside the model's context: long older messages are shortened before it overflows. */
+function fitContext(messages) {
+  const budget = Math.round(C.contextSize(input.model || "", input.contextWindow) * 0.7) - C.estimateTokens(input.system);
+  for (let i = 0; i < 3 && C.messagesTokens(messages) > budget; i++) {
+    const r = C.shrinkMessages(messages);
+    if (!r.changed) break;
+    messages.splice(0, messages.length, ...r.messages);
+  }
 }
 
 // ---------- tools ----------
@@ -359,12 +400,19 @@ const messages = checkpoint?.messages || input.messages.slice();
 const turn = checkpoint?.turn || { continues: 0, emptyBuildRetries: 0 };
 let nextStep = Math.max(1, Number(checkpoint?.nextStep || input.step) || 1);
 checkpointData = () => ({ messages, turn, nextStep });
-const pushAuto = (label, content) => {
-  const m = { id: uid(), role: "user", auto: true, autoLabel: label, content, mode: input.mode, at: Date.now() };
+// notice: also shown as a quiet line in the conversation (reminders), not only inside the steps.
+const pushAuto = (label, content, notice = false) => {
+  const m = { id: uid(), role: "user", auto: true, autoLabel: label, ...(notice ? { notice: label } : {}), content, mode: input.mode, at: Date.now() };
   state.steps.push({ auto: m });
   messages.push({ role: "user", content });
 };
-async function finish(status, error = "") { state.status = status; state.error = error; await save(); process.exit(0); }
+// The page carries on with the same counters (nudges, continues), so a task isn't nudged twice as often.
+async function finish(status, error = "") {
+  state.status = status; state.error = error;
+  const t = checkpointData?.().turn; // not set for FIZZ chat runs, which finish before the coding loop exists
+  if (t) state.turn = { continues: t.continues || 0, nudges: t.nudges || 0 };
+  await save(); process.exit(0);
+}
 
 try {
   for (let step = nextStep; ; step++) {
@@ -374,16 +422,26 @@ try {
     await save();
     let last = 0;
     let r;
+    fitContext(messages);
     try {
-      r = await callModel(messages, (full) => { reply.content = full; const now = Date.now(); if (now - last > 800) { last = now; save(); } });
+      r = await callModelRetrying(messages, (full) => { reply.content = full; reply.retrying = ""; const now = Date.now(); if (now - last > 800) { last = now; save(); } }, async (ms, e) => {
+        reply.content = "";
+        reply.retrying = `${String(e.message || "The AI service is busy").replace(/\.$/, "")} — trying again in ${Math.round(ms / 1000)}s`;
+        await save();
+      });
     } catch (e) {
+      // Out of retries: keep everything done so far and pause, so Resume carries on from this step.
       reply.pending = false;
+      reply.retrying = "";
       reply.error = e.message;
-      reply.soft = [404, 429, 503].includes(e.status);
-      await finish("error", e.message);
+      reply.soft = true;
+      nextStep = step;
+      await finish("paused", e.message);
     }
     reply.content = r.text;
     reply.pending = false;
+    reply.retrying = "";
+    if (r.switched) reply.note = r.switched;
     if (r.stop === "max_tokens") reply.cutOff = true;
     const parsed = C.parseReply(reply.content, { fences: reply.mode === "build", known: C.TOOL_TYPES });
     const editErrors = await applyReply(reply, parsed);
@@ -414,28 +472,30 @@ try {
     const results = reply.tools.filter((t) => (t.status === "done" || t.status === "failed") && FEEDBACK.has(t.type));
     const errs = Object.entries(editErrors);
     const hasArtifacts = Boolean(parsed.files.some((x) => x.closed) || parsed.edits.length || parsed.tools.length);
-    const next = C.nextStep({ mode: reply.mode, hasArtifacts, narratedIntent: C.narratesWork(parsed.prose), cutOff: reply.cutOff, results: results.length, editErrors: errs.length, step, maxSteps: input.maxSteps || 20, turn });
-    if (next.action === "retry-narration") {
-      turn.emptyBuildRetries++;
-      const insist = next.narrationFailed
-        ? "Your previous replies did not persist any implementation. Do not claim completion. Produce at least one complete, closed <fizz-file> block or a supported executable tool call now. If you cannot proceed, state the precise blocker."
-        : "Your previous response only described work but did not create a project file or run a tool. Do the work now. For each file, output a complete <fizz-file path=\"relative/path.ext\">...</fizz-file> block. Do not say what you are going to do; output the actual file blocks or tool calls now.";
-      pushAuto("Asked Fizz Code to apply the work instead of narrating", insist);
+    if (parsed.plan) turn.plan = parsed.plan;
+    const open = (turn.plan || []).filter((x) => !x.done).map((x) => x.text);
+    const next = C.nextStep({ mode: reply.mode, hasArtifacts, announced: C.announcesWork(parsed.prose), done: Boolean(parsed.done), openPlan: open.length, failed: results.filter((t) => t.status === "failed").length, cutOff: reply.cutOff, results: results.length, editErrors: errs.length, step, maxSteps: input.maxSteps || 40, turn });
+    if (next.action === "nudge") {
+      // It stopped before the task was done (said what it would do, left tasks open, or did nothing): continue.
+      turn.nudges = (turn.nudges || 0) + 1;
+      pushAuto(next.why === "plan" ? `${open.length} task${open.length === 1 ? " is" : "s are"} still open — continuing` : next.why === "announced" ? "Fizz Code said what it would do next — asked it to do it" : "Asked Fizz Code to do the work instead of describing it", C.nudgeText(next.why, { open, last: next.last, mode: reply.mode }), true);
+      nextStep = step + 1;
       await save();
       continue;
     }
-    // The web UI performs the actual project checks after importing the cloud run.
-    if (next.action === "check") await finish("handoff");
-    if (next.action === "finish") await finish("handoff");
+    // Checks run on the page (it imports the run, then verifies the files); a stop at the step limit or after the
+    // last reminder is reported there too, with Keep going.
+    if (next.action === "check" || next.action === "finish") await finish("done");
+    turn.nudges = 0; // real progress: the reminders start again from zero
 
     const parts = results.map((t) => `<tool-result tool="${t.type}" request="${first(t.body || t.attrs.path || t.attrs.url || "").replace(/"/g, "&quot;").slice(0, 200)}" ok="${t.status === "done"}">\n${String(t.result?.text || "").slice(0, 12_000)}\n</tool-result>`);
     for (const [path, err] of errs) parts.push(`<tool-result tool="edit" request="${path}" ok="false">\n${err}\n</tool-result>`);
-    let tail = "Continue the task from here. Fix anything that failed. If everything works, finish with the updated <fizz-plan> and a short summary, without tool tags.";
+    let tail = C.CONTINUE_TAIL;
     if (next.cut) {
       turn.continues++;
-      const open = [...parsed.files, ...parsed.edits].filter((f) => !f.closed).map((f) => f.path);
-      parts.unshift(`<tool-result tool="output-limit" ok="false">\nYour last reply hit the output length limit and was cut off${open.length ? ` in the middle of ${open.join(", ")} — that file was NOT saved` : ""}.\n</tool-result>`);
-      tail = `Continue exactly where you stopped.${open.length ? ` First write ${open.join(", ")} again completely, from the first line, in a new <fizz-file> block.` : ""} Then carry on with the remaining tasks. Keep each reply to a few files.`;
+      const unsaved = [...parsed.files, ...parsed.edits].filter((f) => !f.closed).map((f) => f.path);
+      parts.unshift(`<tool-result tool="output-limit" ok="false">\nYour last reply hit the output length limit and was cut off${unsaved.length ? ` in the middle of ${unsaved.join(", ")} — that file was NOT saved` : ""}.\n</tool-result>`);
+      tail = `Continue exactly where you stopped.${unsaved.length ? ` First write ${unsaved.join(", ")} again completely, from the first line, in a new <fizz-file> block.` : ""} Then carry on with the remaining tasks. Keep each reply to a few files.`;
     }
     pushAuto(next.cut ? "The reply was cut off — continuing" : `Sent ${parts.length} result${parts.length === 1 ? "" : "s"} back to Fizz Code`, `${parts.join("\n\n")}\n\n${tail}`);
     nextStep = step + 1;

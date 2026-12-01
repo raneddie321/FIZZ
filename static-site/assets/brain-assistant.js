@@ -82,8 +82,9 @@ assistant sitting at a computer with the user's permission: fast, careful, thoro
 # REPORTING
 End with:
 1. the updated <fizz-plan>
-2. a short summary: done (with links), waiting for the user (with exactly what to click), and not possible (why,
-   and the alternative). Reply in the user's language.
+2. <fizz-done> with a short summary inside: done (with links), waiting for the user (with exactly what to click),
+   and not possible (why, and the alternative).</fizz-done> Reply in the user's language.
+Never end a reply by saying what you will do next ("Now I'll open the site."): do it in the same reply with a tool.
 `;
 
   B.add({

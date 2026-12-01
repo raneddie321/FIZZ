@@ -276,7 +276,7 @@ export async function agentPoll({ userId, projectId, runId, from = 0 }) {
   // A runner that stopped writing for 3 minutes while "running" has died with the sandbox process.
   if (state.status === "running" && Date.now() - state.updatedAt > 3 * 60_000) { state.status = "error"; state.error = "The cloud run stopped responding."; }
   const start = Math.max(0, Math.min(Number(from) || 0, state.steps.length));
-  return { status: state.status, error: state.error || "", total: state.steps.length, from: start, steps: state.steps.slice(start) };
+  return { status: state.status, error: state.error || "", total: state.steps.length, from: start, steps: state.steps.slice(start), ...(state.turn ? { turn: state.turn } : {}) };
 }
 
 export async function agentStop({ userId, projectId, runId }) {

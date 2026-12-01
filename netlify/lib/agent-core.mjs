@@ -190,29 +190,111 @@ export function decidePermission({ mode = "auto", rules, project, projectTrusted
 export const narratesWork = (prose) => /\b(?:i(?:'| a)m going to|i(?:'| a)ll|now i|let me|i will|creating|writing|going to create|going to write)\b/i.test(prose || "")
   && /\b(?:file|index\.html|\.css|\.js|component|implement|create|write|run|execute)\b/i.test(prose || "");
 
+// The reply ends by saying what it will do next ("Now I'll create…", "Next, let me run the tests.") without doing it.
+const ANNOUNCE_RE = /\b(?:i(?:'|’)ll|i will|i(?:'|’)m going to|i am going to|i(?:'|’)m about to|i shall|let me|let(?:'|’)s|we(?:'|’)ll|now i|next,? i|i need to|going to (?:create|write|add|build|fix|run|update|implement|make|set ?up|install|test|check))\b/i;
+const ANNOUNCE_HE_RE = /אני (?:אצור|אכתוב|אבנה|אתקן|אריץ|אוסיף|אעדכן|אבדוק|אמשיך|אתחיל|הולך ל|עומד ל)|(?:עכשיו|כעת|בשלב הבא|ואז)\s+(?:אצור|אכתוב|אבנה|אתקן|אריץ|אוסיף|אעדכן|אבדוק|אמשיך|אתחיל)|בואו? נ(?:יצור|כתוב|בנה|תקן|ריץ|וסיף|עדכן|בדוק|משיך|תחיל)/;
+// Endings that sound like "I'll…" but only offer more help to the user.
+const POLITE_RE = /\b(?:let me know|feel free|happy to|glad to|if you(?:'d| would)? like|if you want|if needed|would you like|want me to|should i|shall i|i(?:'|’)ll be here)\b/i;
+/** True when the reply ends by announcing work instead of doing it, or ends on a colon ("Here is the file:"). */
+export function announcesWork(prose) {
+  const text = String(prose || "").replace(/```[\s\S]*?(?:```|$)/g, " ").replace(/[*_`#>]+/g, "").trim();
+  if (!text) return false;
+  if (/:\s*$/.test(text)) return true;
+  const sentences = text.split(/(?<=[.!?…])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+  if (sentences.at(-1).endsWith("?")) return false; // a question for the user
+  return sentences.slice(-2).some((s) => !POLITE_RE.test(s) && (ANNOUNCE_RE.test(s) || ANNOUNCE_HE_RE.test(s)));
+}
+
+// `<fizz-done>summary</fizz-done>`: the model's explicit "the task is finished".
+const DONE_TAG_RE = /<fizz-done\s*\/>|<fizz-done>([\s\S]*?)(?:<\/fizz-done>|$)/g;
+/** Takes the done tag out of a reply (its summary stays as text) → { text, done: { summary } | null }. */
+export function splitDone(text) {
+  let done = null;
+  const out = String(text || "").replace(DONE_TAG_RE, (_m, body = "") => { done = { summary: String(body).trim().slice(0, 2000) }; return String(body).trim(); });
+  return { text: out, done };
+}
+
 /**
  * After a reply's tools ran, what the loop does next:
- *   finish (why: question | approval | stopped | limit) · retry-narration · check (run the checks, then finish) · continue
- * `narrationFailed` says the model narrated twice without doing the work; `cut` that the reply hit its length limit.
+ *   finish (why: question | approval | stopped | limit | blocked) · nudge (why: nothing | announced | plan) ·
+ *   check (run the project's checks, then finish) · continue (send the tool results back)
+ * A build task ends only when the model says <fizz-done>, or when it wrote work, announced nothing more and its
+ * task list has no open items. Otherwise it is nudged to do the next step (at most `maxNudges` times in a row).
+ * `cut`: the reply hit its length limit. `narrationFailed`: it stopped without ever doing anything.
  */
-export function nextStep({ asked = false, waiting = false, stopped = false, mode = "build", hasArtifacts = false, narratedIntent = false, cutOff = false, results = 0, editErrors = 0, step = 1, maxSteps = 20, maxContinues = 4, turn = {} } = {}) {
+export function nextStep({ asked = false, waiting = false, stopped = false, mode = "build", hasArtifacts = false, announced = false, done = false, openPlan = 0, failed = 0, cutOff = false, results = 0, editErrors = 0, step = 1, maxSteps = 40, maxContinues = 4, maxNudges = 3, turn = {} } = {}) {
   if (asked || waiting || stopped) return { action: "finish", why: asked ? "question" : waiting ? "approval" : "stopped", cut: false, narrationFailed: false };
-  const retries = Number(turn.emptyBuildRetries) || 0, continues = Number(turn.continues) || 0;
-  const narrating = mode === "build" && !hasArtifacts && narratedIntent;
-  if (narrating && retries < 1 && step < maxSteps) return { action: "retry-narration", cut: false, narrationFailed: false };
-  const narrationFailed = narrating && retries >= 1;
-  const cut = Boolean(cutOff && mode === "build");
-  if (cut && (continues >= maxContinues || step >= maxSteps)) return { action: "finish", why: "limit", cut, narrationFailed };
-  // A build with no persisted artifact or completed tool result is not verified work.
-  // Ask the model to produce the actual implementation instead of reporting a false success.
-  if (!cut && !results && !editErrors) {
-    if (mode === "build" && !hasArtifacts && !narrationFailed && step < maxSteps && retries < 2) {
-      return { action: "retry-narration", cut, narrationFailed: true };
-    }
-    return { action: "check", cut, narrationFailed };
-  }
-  if (step >= maxSteps) return { action: "finish", why: "limit", cut, narrationFailed };
-  return { action: "continue", cut, narrationFailed };
+  const nudges = Math.max(Number(turn.nudges) || 0, Number(turn.emptyBuildRetries) || 0), continues = Number(turn.continues) || 0;
+  const build = mode === "build";
+  const cut = Boolean(cutOff && build);
+  if (cut) return continues >= maxContinues || step >= maxSteps ? { action: "finish", why: "limit", cut, narrationFailed: false } : { action: "continue", cut, narrationFailed: false };
+  // Said it's done and nothing failed in this reply: check the work, then finish.
+  if (done && !editErrors && !failed) return { action: "check", cut, narrationFailed: false };
+  if (results || editErrors) return step >= maxSteps ? { action: "finish", why: "limit", cut, narrationFailed: false } : { action: "continue", cut, narrationFailed: false };
+  // Build (Fizz Code) and Do (the personal agent) keep working until the task is done; Ask and Plan answer once.
+  if ((!build && mode !== "do") || done) return { action: "check", cut, narrationFailed: false };
+  const why = build && !hasArtifacts ? "nothing" : announced ? "announced" : openPlan > 0 ? "plan" : "";
+  if (!why) return { action: "check", cut, narrationFailed: false };
+  if (nudges < maxNudges && step < maxSteps) return { action: "nudge", why, last: nudges + 1 >= maxNudges, cut, narrationFailed: false };
+  return { action: "finish", why: step >= maxSteps ? "limit" : "blocked", reason: why, cut, narrationFailed: why === "nothing" };
+}
+
+/** The automatic follow-up when a reply stopped before the task was done. `open`: the task list's open items. */
+export function nudgeText(why, { open = [], last = false, mode = "build" } = {}) {
+  const exit = "If the whole task is already finished and checked, reply with only <fizz-done>what changed and how you checked it</fizz-done>.";
+  const how = mode === "do"
+    ? "Use a tool now (the browser, a connected app, search or the terminal)."
+    : "Use a tool now: write a file with <fizz-file path=\"…\">…</fizz-file>, change one with <fizz-edit>, or run a command with <fizz-run>.";
+  const head = why === "plan" && open.length
+    ? `Continue. Your task list still has ${open.length} open item${open.length === 1 ? "" : "s"}: ${open.slice(0, 5).map((t, i) => `${i + 1}) ${t}`).join(" ")}. Do the next one now.`
+    : why === "announced" ? "Continue. You said what you would do next but didn't do it. Do it now in this reply — don't describe it."
+    : "Continue. Your last reply didn't change a file or call a tool, so nothing happened. Do the next step now — don't describe it.";
+  return `${head} ${how} ${exit}${last ? " This is the last automatic reminder: if something blocks you, say exactly what it is inside <fizz-done>." : ""}`;
+}
+
+/** Sent with tool results: keep going, and how to say the task is finished. */
+export const CONTINUE_TAIL = "Continue with the next step. If something failed, read the error, fix the cause and try again. When every task is done and checked, reply with the updated <fizz-plan> and <fizz-done>what changed and how you checked it</fizz-done>.";
+
+/** What the user sees when the loop gave up nudging. */
+export const BLOCKED_NOTE = {
+  nothing: "Fizz Code stopped without doing the work (it kept describing it). Press Keep going, or pick a stronger model in Settings → AI.",
+  announced: "Fizz Code stopped after announcing its next step three times without doing it. Press Keep going to continue.",
+  plan: "Fizz Code stopped with tasks still open in its list. Press Keep going to continue.",
+};
+
+// ---------------- model calls that fail ----------------
+/** A Retry-After header (seconds or an HTTP date) in milliseconds; 0 when there is none. */
+export function retryAfterMs(value, now = Date.now()) {
+  if (value == null || value === "") return 0;
+  const s = Number(value);
+  if (Number.isFinite(s)) return Math.max(0, Math.round(s * 1000));
+  const at = Date.parse(String(value));
+  return Number.isFinite(at) ? Math.max(0, at - now) : 0;
+}
+/** "Per day" / free-tier / out-of-credit limits: retrying the same model won't help, another one might. */
+export const isQuotaError = (message = "") => /per[ -_]?day|daily|free[ -_]?tier|free-models-per|quota|insufficient[ _](?:credits?|balance|funds|quota)|out of credits|billing/i.test(String(message));
+const BUSY = new Set([408, 409, 425, 429, 500, 502, 503, 504, 520, 522, 524, 529]);
+/**
+ * A failed model call → { action: "retry", waitMs } (same model after a back-off of 1s, 3s, 9s or what
+ * Retry-After asks) · { action: "switch" } (quota, an unknown model, or still busy: try the next model) · { action: "fail" }
+ * (a bad key, a bad request). `attempt` is how many retries this model already had.
+ */
+export function providerRetry({ status = 0, message = "", retryAfter = null, attempt = 0, maxRetries = 3, maxWaitMs = 30_000, backoff = [1000, 3000, 9000] } = {}) {
+  const msg = String(message || "");
+  if (isQuotaError(msg) || status === 402) return { action: "switch", why: "quota", waitMs: 0 };
+  if (status === 404 || /no endpoints found|model[^.]{0,40}(?:not found|not exist|unavailable|deprecated)|unknown model/i.test(msg)) return { action: "switch", why: "model", waitMs: 0 };
+  const transient = BUSY.has(status) || (!status && /timed? ?out|overloaded|temporarily|rate[ -]?limit|try again|network|fetch failed|econnreset|socket|connection|terminated|aborted/i.test(msg)) || /overloaded|temporarily unavailable|rate[ -]?limit/i.test(msg);
+  if (!transient) return { action: "fail", why: "fatal", waitMs: 0 };
+  if (attempt >= maxRetries) return { action: "switch", why: "busy", waitMs: 0 };
+  const asked = retryAfterMs(retryAfter);
+  if (asked > maxWaitMs) return { action: "switch", why: "busy", waitMs: 0 };
+  return { action: "retry", why: "busy", waitMs: Math.max(backoff[Math.min(attempt, backoff.length - 1)], asked) };
+}
+/** One quiet line when Fizz moved to another model: "Switched to GLM 4.6 — Kimi K2 is busy". */
+export function switchNote(from, to, why = "busy") {
+  const BRANDS = { glm: "GLM", gpt: "GPT", deepseek: "DeepSeek", qwen: "Qwen", kimi: "Kimi", gemini: "Gemini", claude: "Claude", llama: "Llama", mistral: "Mistral", grok: "Grok", minimax: "MiniMax" };
+  const name = (id) => String(id || "").split("/").pop().replace(/[-_:]+/g, " ").replace(/\b([a-z][a-z0-9]*)/g, (w) => BRANDS[w] || w[0].toUpperCase() + w.slice(1)).trim() || "another model";
+  return `Switched to ${name(to)} — ${name(from)} ${why === "quota" ? "reached its limit" : why === "model" ? "isn't available" : "is busy"}`;
 }
 
 // ---------------- long conversations ----------------
@@ -247,7 +329,9 @@ export function isContextOverflow(err) {
   return /context[\s_-]?(?:length|window|size|limit)|maximum context|context_length_exceeded|too many (?:input )?tokens|token limit|tokens? (?:limit )?exceed|exceeds? (?:the )?(?:maximum|max|model|context)|prompt is too long|input is too long|request too large|reduce the (?:length|size)|too long for (?:this|the) model/i.test(String(err?.message || err || ""));
 }
 
-const tokensOf = (m) => estimateTokens(m?.content) + (m?.attachments || []).reduce((n, a) => n + (a.type === "image" ? 1500 : estimateTokens(a.text)), 0);
+// Content may be text or a list of parts ({ type: "text" | "image_url" | "image", … }); an image costs a flat 1500.
+const partsTokens = (c) => (Array.isArray(c) ? c.reduce((n, p) => n + (p?.type === "text" ? estimateTokens(p.text) : 1500), 0) : estimateTokens(c));
+const tokensOf = (m) => partsTokens(m?.content) + (m?.attachments || []).reduce((n, a) => n + (a.type === "image" ? 1500 : estimateTokens(a.text)), 0);
 /** Tokens in a list of chat messages (text, plus a flat cost per image). */
 export const messagesTokens = (messages) => (messages || []).reduce((n, m) => n + tokensOf(m), 0);
 
@@ -296,7 +380,8 @@ export function shrinkMessages(messages, { max = 4000, keepLast = 2, note = "Ear
   const list = messages || [];
   let changed = false;
   const out = list.map((m, i) => {
-    const text = String(m.content || "");
+    if (typeof m.content !== "string") return m; // text + images: kept whole
+    const text = m.content;
     if (i >= list.length - keepLast || text.length <= max) return m;
     changed = true;
     return { ...m, content: `${text.slice(0, Math.round(max * 0.6))}\n\n[… shortened to fit the model's context …]\n\n${text.slice(-Math.round(max * 0.25))}` };
@@ -516,11 +601,12 @@ export function parseReply(text, { fences = false, known = TOOL_TYPES } = {}) {
     if (items.length) plans.push(items.slice(0, 14));
     return "";
   });
-  const t = parseTools(prose, known);
+  const d = splitDone(prose);
+  const t = parseTools(d.text, known);
   prose = t.prose;
   if (fences && !files.length && !edits.length) ({ files, prose } = fencedFiles(prose));
   const push = t.tools.find((x) => x.type === "push");
-  return { prose: prose.replace(/\n{3,}/g, "\n\n").trim(), files, edits, tools: t.tools, push: push ? { message: (push.attrs.message || "").slice(0, 200) } : null, plan: plans.at(-1) || null };
+  return { prose: prose.replace(/\n{3,}/g, "\n\n").trim(), files, edits, tools: t.tools, push: push ? { message: (push.attrs.message || "").slice(0, 200) } : null, plan: plans.at(-1) || null, done: d.done };
 }
 
 /** Applies SEARCH/REPLACE hunks; tolerates trailing-space and indentation differences when the match is unique. */

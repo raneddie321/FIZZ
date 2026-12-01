@@ -308,8 +308,8 @@
       throw new Error("Couldn't reach the AI service. Check your internet connection.");
     });
     if (!res.ok) {
-      let msg = `The AI service returned an error (${res.status}).`;
-      try { const j = await res.json(); msg = j.error?.message || msg; } catch {}
+      let msg = `The AI service returned an error (${res.status}).`, code = "";
+      try { const j = await res.json(); msg = j.error?.message || msg; code = j.error?.code || ""; } catch {}
       const providerName =
         url.includes("generativelanguage") ? "Google AI Studio" :
         url.includes("openrouter.ai") ? "OpenRouter" :
@@ -333,8 +333,13 @@
       }
       const e = new Error(msg);
       e.status = res.status;
+      e.code = code; // "quota": the daily Fizz AI messages are used up — waiting won't help
+      e.retryAfter = res.headers.get("retry-after");
       throw e;
     }
+    // Fizz AI moved to a fallback model ("from|to|why"): one quiet line under the reply says so.
+    const sw = (res.headers.get("x-fizz-switch") || "").split("|");
+    const switched = sw.length === 3 && FIZZ.agentCore?.switchNote ? FIZZ.agentCore.switchNote(...sw) : "";
     const reader = res.body.getReader();
     const dec = new TextDecoder();
     let buf = "", text = "", stop = null;
@@ -366,7 +371,7 @@
         if (ch?.finish_reason) stop = ch.finish_reason === "length" ? "max_tokens" : ch.finish_reason === "content_filter" ? "refusal" : "end_turn";
       }
     }
-    return { text, stop };
+    return { text, stop, switched };
   }
 
   const stripMedia = (t) => String(t || "").replace(/<fizz-media\s+kind="(image|video)"[^>]*>(?:<\/fizz-media>)?/g, "[$1 generated]");
@@ -419,7 +424,9 @@
     return null;
   }
   /** Streams a reply using the provider chosen in Settings → AI. */
-  async function aiStream(settings, { system, messages, signal, onText, model }) {
+  async function aiStream(settings, { system, messages, signal, onText, model, temperature }) {
+    // Sent only where providers accept it (Fizz AI / OpenRouter / Gemini); others keep their default.
+    const temp = Number.isFinite(temperature) ? { temperature } : {};
     const history = messages.filter((m) => !m.error && (m.role === "user" || m.content));
     if (settings.provider === "anthropic") {
       if (!settings.apiKey) throw new Error("NO_KEY");
@@ -428,7 +435,7 @@
     if (settings.provider === "gemini") {
       if (!settings.geminiKey) throw new Error("NO_KEY");
       // Google AI Studio's OpenAI-compatible endpoint, called straight from the browser with the user's key.
-      const ask = (m) => streamOpenAI("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", { Authorization: `Bearer ${settings.geminiKey}` }, { model: m, stream: true, messages: [{ role: "system", content: system }, ...history.map(toOpenAI)] }, signal, onText);
+      const ask = (m) => streamOpenAI("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", { Authorization: `Bearer ${settings.geminiKey}` }, { model: m, stream: true, ...temp, messages: [{ role: "system", content: system }, ...history.map(toOpenAI)] }, signal, onText);
       const wanted = settings.geminiModel || "gemini-3.8-flash";
       try { return await ask(wanted); }
       catch (e) {
@@ -443,7 +450,7 @@
     }
     if (settings.provider === "openrouter") {
       if (!settings.openrouterKey) throw new Error("NO_KEY");
-      return streamOpenAI("https://openrouter.ai/api/v1/chat/completions", { Authorization: `Bearer ${settings.openrouterKey}`, "X-Title": "Fizz" }, { model: settings.openrouterModel || "z-ai/glm-4.6", stream: true, messages: [{ role: "system", content: system }, ...history.map(toOpenAI)] }, signal, onText);
+      return streamOpenAI("https://openrouter.ai/api/v1/chat/completions", { Authorization: `Bearer ${settings.openrouterKey}`, "X-Title": "Fizz" }, { model: settings.openrouterModel || "z-ai/glm-4.6", stream: true, ...temp, messages: [{ role: "system", content: system }, ...history.map(toOpenAI)] }, signal, onText);
     }
 
     // OpenAI-compatible providers share the same streaming protocol. Keys stay in local
@@ -458,7 +465,7 @@
       if (!url.endsWith("/chat/completions")) url += "/chat/completions";
       return streamOpenAI(url, { Authorization: `Bearer ${provider.key}`, ...(provider.headers || {}) }, { model: provider.model, stream: true, messages: [{ role: "system", content: system }, ...history.map(toOpenAI)] }, signal, onText);
     }
-    return streamOpenAI("/api/ai/chat", {}, { system, messages: history.map(toOpenAI) }, signal, onText);
+    return streamOpenAI("/api/ai/chat", {}, { system, messages: history.map(toOpenAI), ...temp }, signal, onText);
   }
 
   function providerLabel(settings, product = "chat") {

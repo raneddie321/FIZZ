@@ -21,8 +21,12 @@ async function runWith(script, { files = {}, perm = { mode: "auto" }, extra = {}
     if (req.headers["x-fizz-run"] !== "TOKEN") { res.writeHead(401); return res.end("{}"); }
     if (req.url === "/api/ai/chat") {
       seen.ai.push(JSON.parse(body));
-      res.writeHead(200, { "content-type": "text/event-stream" });
-      return res.end(sse(script.shift() ?? "All done."));
+      const next = script.shift() ?? "All done.";
+      // { status, message, code, headers }: an error reply · { streamError }: a stream that breaks · { text, headers }
+      if (typeof next === "object" && next.status) { res.writeHead(next.status, { "content-type": "application/json", ...(next.headers || {}) }); return res.end(JSON.stringify({ error: { message: next.message || "busy", code: next.code } })); }
+      if (typeof next === "object" && next.streamError) { res.writeHead(200, { "content-type": "text/event-stream" }); return res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "Partial" } }] })}\n\ndata: ${JSON.stringify({ error: { message: next.streamError } })}\n\n`); }
+      res.writeHead(200, { "content-type": "text/event-stream", ...(next.headers || {}) });
+      return res.end(sse(typeof next === "object" ? next.text : next));
     }
     if (req.url.startsWith("/api/web/search")) { seen.web.push(req.url); res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ provider: "test", results: [{ title: "Docs", url: "https://example.com", snippet: "hello" }] })); }
     res.writeHead(404); res.end("{}");
@@ -73,10 +77,78 @@ async function runWith(script, { files = {}, perm = { mode: "auto" }, extra = {}
   assert.equal(state.status, "handoff");
   await assert.rejects(readFile(join(app, "made.txt")));
 }
-// 4. A plain answer finishes.
+// 4. A plain answer in Build mode is reminded to do the work (3 times at most), then stops and says why.
 {
-  const { state } = await runWith([]);
+  const { state, seen } = await runWith([]);
   assert.equal(state.status, "done");
+  assert.equal(seen.ai.length, 4, "the answer plus three reminders");
+  assert.match(seen.ai[1].messages.at(-1).content, /didn't change a file or call a tool/);
+  assert.match(seen.ai[3].messages.at(-1).content, /last automatic reminder/);
+  assert.deepEqual(state.turn, { continues: 0, nudges: 3 }, "the page gets the counters, so it doesn't start reminding again");
+}
+// 4b. Ask mode answers once.
+{
+  const { state, seen } = await runWith([], { extra: { mode: "ask" } });
+  assert.equal(state.status, "done");
+  assert.equal(seen.ai.length, 1);
+}
+// 7. "Announced but not done": a reply that ends with "Now I'll create…" is continued, and <fizz-done> ends the task.
+{
+  const { state, app, seen } = await runWith([
+    `<fizz-file path="a.txt">\nA\n</fizz-file>\nNow I'll create b.txt with the second part.`,
+    `<fizz-file path="b.txt">\nB\n</fizz-file>\n<fizz-done>Made a.txt and b.txt.</fizz-done>`,
+  ]);
+  assert.equal(state.status, "done", state.error);
+  assert.equal(await readFile(join(app, "b.txt"), "utf8"), "B");
+  assert.equal(seen.ai.length, 2);
+  assert.match(seen.ai[1].messages.at(-1).content, /said what you would do next but didn't do it/);
+  assert.ok(state.steps.some((x) => x.auto?.notice?.includes("said what it would do next")), "the reminder shows as a quiet line");
+}
+// 8. Tasks still open in the plan: continued until every task is ticked.
+{
+  const { state, app, seen } = await runWith([
+    `<fizz-plan>\n- [x] Write a.txt\n- [ ] Write b.txt\n</fizz-plan>\n<fizz-file path="a.txt">\nA\n</fizz-file>`,
+    `<fizz-plan>\n- [x] Write a.txt\n- [x] Write b.txt\n</fizz-plan>\n<fizz-file path="b.txt">\nB\n</fizz-file>`,
+  ]);
+  assert.equal(state.status, "done", state.error);
+  assert.equal(seen.ai.length, 2);
+  assert.match(seen.ai[1].messages.at(-1).content, /1 open item: 1\) Write b\.txt/);
+  assert.equal(await readFile(join(app, "b.txt"), "utf8"), "B");
+}
+// 9. A busy model (429 / 503) is retried after a back-off instead of ending the run; the coding temperature is sent.
+{
+  const { state, app, seen } = await runWith([{ status: 503, message: "The model is overloaded", headers: { "retry-after": "0" } }, `<fizz-file path="a.txt">\nA\n</fizz-file>\n<fizz-done>Wrote a.txt.</fizz-done>`], { extra: { temperature: 0.3 } });
+  assert.equal(state.status, "done", state.error);
+  assert.equal(seen.ai.length, 2, "tried again");
+  assert.equal(seen.ai[0].temperature, 0.3);
+  assert.equal(await readFile(join(app, "a.txt"), "utf8"), "A");
+  assert.equal(state.steps.length, 1, "the retry happens inside the same step");
+}
+// 10. A reply that breaks off mid-stream is tried again too.
+{
+  const { state, seen } = await runWith([{ streamError: "Provider disconnected" }, `<fizz-file path="a.txt">\nA\n</fizz-file>`]);
+  assert.equal(state.status, "done", state.error);
+  assert.equal(seen.ai.length, 2);
+}
+// 11. Out of free Fizz messages for today: waiting won't help, so it pauses at once (Resume carries on later).
+{
+  const { state, seen } = await runWith([{ status: 429, code: "quota", message: "You've used today's 50 free Fizz messages." }]);
+  assert.equal(state.status, "paused");
+  assert.match(state.error, /free Fizz messages/);
+  assert.equal(seen.ai.length, 1);
+  assert.ok(state.steps[0].reply.error && !state.steps[0].reply.pending);
+}
+// 12. A bad request isn't retried: it pauses with the reason, and the checkpoint is kept for Resume.
+{
+  const { state, seen } = await runWith([{ status: 400, message: "Invalid messages." }]);
+  assert.equal(state.status, "paused");
+  assert.equal(seen.ai.length, 1);
+}
+// 13. Fizz AI moved to a fallback model: one quiet line on the reply says so.
+{
+  const { state } = await runWith([{ text: `<fizz-file path="a.txt">\nA\n</fizz-file>`, headers: { "x-fizz-switch": "moonshotai/kimi-k2|z-ai/glm-4.6|busy" } }]);
+  assert.equal(state.status, "done", state.error);
+  assert.equal(state.steps[0].reply.note, "Switched to GLM 4.6 — Kimi K2 is busy");
 }
 
 // 5. FIZZ chat: searches the web, then answers; the tags stay in the reply for the page to strip.
@@ -122,6 +194,9 @@ async function runWith(script, { files = {}, perm = { mode: "auto" }, extra = {}
   assert.equal(calls.at(-1).url, "https://api.example.com/v1/chat/completions");
   assert.equal(calls.at(-1).init.headers.Authorization, "Bearer user-key");
   assert.equal(JSON.parse(calls.at(-1).init.body).model, "m1");
+  // The coding temperature never goes to the user's own provider (some models only accept their default).
+  r = await handleChat(new Request("https://fizz.test/api/ai/chat", { method: "POST", body: JSON.stringify({ system: "s", messages: [{ role: "user", content: "hi" }], temperature: 0.3 }) }), { env, ip: "1", bump: async () => true, run: { kind: "run", u: "user1", ai: { kind: "openai", url: "https://api.example.com/v1/chat/completions", key: "user-key", model: "o-model" } } });
+  assert.equal(JSON.parse(calls.at(-1).init.body).temperature, undefined);
   // A run on FIZZ AI: the server's key, counted against the user.
   const keys = [];
   r = await handleChat(new Request("https://fizz.test/api/ai/chat", { method: "POST", body }), { env, ip: "1", bump: async (k) => { keys.push(k); return true; }, run: { kind: "run", u: "user1", ai: null } });

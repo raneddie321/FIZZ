@@ -257,6 +257,22 @@
 .done > .tk { border-color: var(--fg); background: var(--fg); color: var(--bg); }
 .tk svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 
+/* ---- Live progress of a running task (pinned under the conversation) ---- */
+.run-progress { position: sticky; bottom: 0; z-index: 2; margin-top: 4px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); box-shadow: 0 6px 18px rgba(0,0,0,.06); }
+.rp-head { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
+.rp-head b { font-weight: 600; }
+.rp-meta { margin-left: auto; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.run-progress ol { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; max-height: 132px; overflow-y: auto; }
+.run-progress li { display: flex; gap: 8px; font-size: 13px; color: var(--muted); }
+.run-progress li.now { color: var(--fg); font-weight: 500; }
+.run-progress li.done span:last-child { text-decoration: line-through; }
+.rp-ic { width: 14px; flex: none; text-align: center; }
+.run-progress li.now .rp-ic { display: inline-block; animation: rp-spin 1.6s linear infinite; }
+@keyframes rp-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .run-progress li.now .rp-ic { animation: none; } }
+.model-note { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); margin: 2px 0 6px; }
+.model-note .i { width: 14px; height: 14px; flex: none; }
+
 /* ---- Composer: one big rounded box ---- */
 #dev-app .composer { border-radius: 20px; padding: 2px 4px; }
 #dev-app .composer textarea { padding: 14px 14px 6px; font-size: 15.5px; }

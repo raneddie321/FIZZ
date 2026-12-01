@@ -19,7 +19,7 @@
 <link rel="stylesheet" href="assets/site.css?v=20261123-bidi" />
 <link rel="stylesheet" href="vendor/codemirror/codemirror.css" />
 <link rel="stylesheet" href="vendor/xterm/xterm.css" />
-<link rel="stylesheet" href="assets/dev.css?v=20261123-bidi" />
+<link rel="stylesheet" href="assets/dev.css?v=20261201-agent" />
 <script>document.documentElement.dataset.app=/\/dev(\.html)?$/.test(location.pathname)?"dev":"chat";try{var t=localStorage.getItem("fizz.theme");t=t?JSON.parse(t):"system";if(t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.classList.add("dark")}catch(e){}</script>
 <script src="vendor/marked.min.js"></script>
 <script src="vendor/purify.min.js"></script>
@@ -37,15 +37,15 @@
 <script src="vendor/codemirror/addon/active-line.js"></script>
 <script src="vendor/xterm/xterm.js"></script>
 <script src="vendor/xterm/addon-fit.js"></script>
-<script src="assets/core.js?v=20261123-bidi"></script>
+<script src="assets/core.js?v=20261201-agent"></script>
 <script src="assets/interactive.js?v=20261123-bidi"></script>
 <script src="assets/idb.js?v=20261123-bidi"></script>
-<script src="assets/agent-core.js?v=20261126-resume2"></script>
+<script src="assets/agent-core.js?v=20261201-agent"></script>
 <script src="assets/raneddie-id.js?v=20261123-bidi"></script>
 <script src="assets/site.js?v=20261123-bidi"></script>
 <script src="assets/connections.js?v=20261123-bidi"></script>
 <script src="assets/logins.js?v=20261123-bidi"></script>
-<script src="assets/settings.js?v=20261123-bidi"></script>
+<script src="assets/settings.js?v=20261201-agent"></script>
 <script src="assets/shell.js"></script>
 <script src="assets/terminal.js?v=20261123-bidi"></script>
 <script src="assets/blobs.js"></script>
@@ -69,11 +69,11 @@
 <script src="assets/app-tools.js"></script>
 <script src="assets/mcp-tools.js?v=20261123-bidi"></script>
 <script src="assets/custom-connectors.js?v=20261123-bidi"></script>
-<script src="assets/fizz-brain.js"></script>
+<script src="assets/fizz-brain.js?v=20261201-agent"></script>
 <script src="assets/brain-design.js"></script>
 <script src="assets/brain-code.js"></script>
 <script src="assets/brain-platforms.js"></script>
-<script src="assets/brain-assistant.js"></script>
+<script src="assets/brain-assistant.js?v=20261201-agent"></script>
 <script src="assets/verify.js"></script>
 </head>
 <body class="apps">
@@ -240,6 +240,6 @@
   if (S) return S.boot(list);
   // idb.js didn't load: start the apps anyway (data stays in localStorage, as before).
   list.forEach(function (src) { var s = document.createElement("script"); s.src = src; s.async = false; document.body.appendChild(s); });
-})(["assets/chat.js?v=20261123-bidi", "assets/dev.js?v=20261126-resume"]);</script>
+})(["assets/chat.js?v=20261123-bidi", "assets/dev.js?v=20261201-agent"]);</script>
 </body>
 </html>

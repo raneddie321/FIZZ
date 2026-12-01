@@ -176,11 +176,13 @@
       if (items.length) plans.push(items.slice(0, 14));
       return "";
     });
-    const t = F.agentTools.parse(prose);
+    // <fizz-done>summary</fizz-done>: the task is finished; the summary is shown as ordinary text.
+    const d = F.agentCore.splitDone(prose);
+    const t = F.agentTools.parse(d.text);
     prose = t.prose;
     if (fences && !files.length && !edits.length) ({ files, prose } = fencedFiles(prose));
     const push = t.tools.find((x) => x.type === "push");
-    return { prose: prose.replace(/\n{3,}/g, "\n\n").trim(), files, edits, tools: t.tools, push: push ? { message: (push.attrs.message || "").slice(0, 200) } : null, plan: plans.at(-1) || null };
+    return { prose: prose.replace(/\n{3,}/g, "\n\n").trim(), files, edits, tools: t.tools, push: push ? { message: (push.attrs.message || "").slice(0, 200) } : null, plan: plans.at(-1) || null, done: d.done };
   }
   const validPath = (p) => p && p.length < 300 && !p.split("/").some((s) => !s || s === "." || s === "..");
 
@@ -368,6 +370,27 @@
     return { html: skills + planHtml + activity + stageBar, prose: parsed.prose, asks: parsed.tools.filter((t) => t.type === "ask"), cards };
   }
 
+  /**
+   * While a task runs: its task list with ✓ done · ⟳ in progress · ○ next, the step it's on and the time so far,
+   * pinned under the conversation. `current` is the task being worked on.
+   */
+  function liveProgress(c) {
+    const running = (c.cloud && !c.cloud.paused) || c.messages.some((m) => m.pending || m.verifying || m.retrying || (m.tools || []).some((t) => t.status === "running"));
+    if (!running) return { html: "", current: "" };
+    let from = c.messages.length - 1;
+    while (from > 0 && !(c.messages[from].role === "user" && !c.messages[from].auto)) from--;
+    const since = c.messages[from]?.at || Date.now();
+    const step = [...c.messages].reverse().find((m) => m.role === "assistant")?.step || 1;
+    const plan = currentPlan() || [];
+    const at = plan.findIndex((t) => !t.done);
+    const rows = plan.map((t, i) => `<li class="${t.done ? "done" : i === at ? "now" : ""}"><span class="rp-ic" aria-hidden="true">${t.done ? "✓" : i === at ? "⟳" : "○"}</span><span>${esc(t.text)}</span></li>`).join("");
+    const doneN = plan.filter((t) => t.done).length;
+    const head = `<div class="rp-head"><span class="st run"></span><b>${plan.length ? `${doneN} of ${plan.length} tasks done` : "Working"}</b><span class="rp-meta">Step ${step} of ${MAX_STEPS()} · <span data-elapsed="${since}">${clock(Date.now() - since)}</span></span></div>`;
+    return { html: `<div class="run-progress" role="status" aria-live="polite">${head}${rows ? `<ol>${rows}</ol>` : ""}</div>`, current: at >= 0 ? plan[at].text : "" };
+  }
+  const clock = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`; };
+  setInterval(() => { for (const el of document.querySelectorAll("#thread [data-elapsed]")) el.textContent = clock(Date.now() - Number(el.dataset.elapsed)); }, 1000);
+
   function renderThread() {
     const c = chat();
     const th = $("#thread");
@@ -380,6 +403,7 @@
     const lastAssistant = [...c.messages].reverse().find((x) => x.role === "assistant");
     // Keep what the user is typing into a waiting card (a pasted key) across re-renders.
     const drafts = [...th.querySelectorAll("[data-collect]")].map((el) => [el.closest(".stage-bar")?.querySelector("[data-approve]")?.dataset.approve, el.value, el === document.activeElement]);
+    const live = liveProgress(c);
     th.innerHTML = c.messages.map((m, i) => {
       const t = new Date(m.at || Date.now()).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
       // Tool results going back to Fizz Code are part of one continuous turn: they're already shown in each step.
@@ -396,10 +420,14 @@
       }
       const { html, prose, asks, cards } = stepsHtml(m);
       const last = m === lastAssistant;
+      // "Thinking" says which step it's on and what it's working on, not just a spinner.
+      const doing = m.step > 1 && live.current ? ` · ${live.current.slice(0, 70)}` : "";
       const thinking = m.pending && !prose && !html.includes('class="activity"')
-        ? `<div class="thinking"><span class="st run"></span><span>${m.step > 1 ? "Working" : "Thinking"}</span><span class="t" data-since="${m.at}">${Math.round((Date.now() - m.at) / 1000)}s</span></div>` : "";
+        ? `<div class="thinking"><span class="st run"></span><span>${m.retrying ? "Waiting for the AI service" : m.step > 1 ? `Step ${m.step}${esc(doing)}` : "Thinking"}</span><span class="t" data-since="${m.at}">${Math.round((Date.now() - m.at) / 1000)}s</span></div>` : "";
+      const retryNote = m.retrying ? `<div class="model-note">${F.icon("refresh")}<span>${esc(m.retrying)}</span></div>` : "";
+      const modelNote = m.note ? `<div class="model-note">${F.icon("refresh")}<span>${esc(m.note)}</span></div>` : "";
       const cloudNote = m.pending && chat()?.cloud ? `<div class="cloud-note">${F.icon("globe")}<span>Working in the cloud — you can close this page or lock your phone; it keeps going.</span></div>` : "";
-      const body = m.error
+      const body = m.retrying ? retryNote : m.error
         ? `<div class="notice ${m.soft ? "warn" : ""}"><span>${esc(m.error)}</span>${m.soft ? `<button class="btn btn-sm" data-act="settings-ai">Open AI settings</button>` : last ? `<button class="btn btn-outline btn-sm" data-regen>Retry</button>` : ""}</div>`
         : prose ? `<div class="md">${F.markdown(prose)}</div>` : "";
       const askHtml = asks.map((q, k) => {
@@ -414,7 +442,7 @@
       }).join("");
       const next = c.messages[i + 1];
       const turnEnd = !next || (next.role === "user" && !next.auto);
-      if (!turnEnd && !m.pending) return `<div class="a-msg mid">${body}${html}${thinking}${cloudNote}${cards}${askHtml}</div>`;
+      if (!turnEnd && !m.pending) return `<div class="a-msg mid">${modelNote}${body}${html}${thinking}${cloudNote}${cards}${askHtml}</div>`;
       const reverted = m.changes?.length && m.reverted;
       const canRestore = !last && !m.pending && project().history.some((h) => !h.reverted && h.at > (m.doneAt || m.at));
       const actions = m.pending ? "" : `<div class="a-actions">${m.content ? `<button data-copy="${i}">Copy</button>` : ""}${m.mode === "plan" && last && !m.error ? `<button data-approve-plan="${m.id}" class="primary">Approve plan &amp; build</button>` : ""}${m.changes?.length && !m.reverted ? `<button data-revert="${m.id}">Revert ${m.changes.length} change${m.changes.length === 1 ? "" : "s"}</button>` : ""}${reverted ? `<span style="padding:4px 8px">Changes reverted</span>` : ""}${canRestore ? `<button data-restore="${m.id}" title="Put every file back the way it was right after this reply">Restore to here</button>` : ""}${last && !m.error ? `<button data-regen>Regenerate</button>` : ""}${m.changes?.length ? `<button data-act="preview">Open preview</button><button data-push="${m.id}" class="${m.pushAsked ? "primary" : ""}">Push to GitHub</button>` : ""}${m.loopStopped && last ? `<button data-continue="${m.id}" class="primary">Keep going</button>` : ""}<span style="padding:4px 8px">${t} · ${esc(m.model || "")}${m.step > 1 ? ` · step ${m.step}` : ""}</span></div>`;
@@ -423,8 +451,8 @@
         ? `<div class="verify-note run"><span class="st run"></span><span>Running 5 checks on the project…</span>${checkList}</div>`
         : m.verified && !m.verified.fixing
         ? `<div class="verify-note ${m.verified.ok ? "ok" : "warn"}">${F.icon(m.verified.ok ? "check" : "alert")}${checkList}<span>${m.verified.ok ? `5 checks passed on ${m.verified.files} changed file${m.verified.files === 1 ? "" : "s"}` : m.verified.count ? `${m.verified.count} problem${m.verified.count === 1 ? "" : "s"} still open` : "Verification incomplete — not all checks passed"}</span>${m.verified.list?.length ? `<ul>${m.verified.list.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${m.verified.warnings?.length ? `<ul class="verify-warnings">${m.verified.warnings.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${m.verified.skipped?.length ? `<p class="verify-skipped">Skipped checks: ${esc(m.verified.skipped.join(", "))}</p>` : ""}</div>` : "";
-      return `<div class="a-msg">${body}${html}${thinking}${cloudNote}${cards}${askHtml}${check}${actions}</div>`;
-    }).join("");
+      return `<div class="a-msg">${modelNote}${body}${html}${thinking}${cloudNote}${cards}${askHtml}${check}${actions}</div>`;
+    }).join("") + live.html;
     for (const [key, value, focused] of drafts) {
       const el = key && th.querySelector(`[data-approve="${CSS.escape(key)}"]`)?.closest(".stage-bar")?.querySelector("[data-collect]");
       if (el) { el.value = value; if (focused) el.focus(); }
@@ -630,9 +658,9 @@
         ? "DO MODE (personal agent). The user wants you to get something done for them, not to write code. Follow the DO MODE handbook above: plan briefly, then use the tools (browser, Google, connected services, MCP servers, search, terminal) step by step until the task is really done, verify, and report with links. You may still write files with <fizz-file> when the task needs one (a saved result, a .env value, a document to export), using the same file format as build mode."
         : mode === "ask"
         ? "ASK MODE. The user is asking a question, not asking you to build or change anything. Answer it directly and briefly. You MAY use tools to look things up (connected apps and MCP servers, Google, web search, reading files) when the answer needs real data — e.g. 'what am I connected to' means read the CONNECTIONS list below and call the connectors' own tools. Do NOT write <fizz-file> or <fizz-edit> blocks, do NOT run builds, tests or checks, and do NOT change anything; if a change would help, say so in one sentence and let the user ask for it."
-        : "BUILD MODE. Your output is executed by Fizz DEV, not merely displayed as chat. Start with a task list in this exact format (3–10 tasks naming files):\n<fizz-plan>\n- [ ] create index.html\n- [ ] add styles\n</fizz-plan>\nThen write the actual files immediately. CRITICAL: never say you are about to create a file and then stop; every file you intend to create MUST be emitted as a complete, closed block in the same response whenever possible:\n<fizz-file path=\"relative/path.ext\">\ncomplete file content\n</fizz-file>\nText outside a file block is not saved as code. Do not use ordinary Markdown fences for files unless the opening fence includes the file path. For existing files, patch with:\n<fizz-edit path=\"relative/path.ext\">\n<<<<<<< SEARCH\nexact existing lines\n=======\nreplacement lines\n>>>>>>> REPLACE\n</fizz-edit>\nYou may put several SEARCH/REPLACE blocks in one <fizz-edit>. Never use placeholders such as '// rest unchanged'. For new projects, create index.html first and every required CSS/JS/data file in dependency order. Keep replies to a few complete files at a time to avoid output truncation. When complete, repeat the plan with finished tasks marked [x], then summarize. Do not claim success until you inspect the result.",
+        : "BUILD MODE. Your output is executed by Fizz DEV, not merely displayed as chat. Start with a task list in this exact format (3–10 tasks naming files):\n<fizz-plan>\n- [ ] create index.html\n- [ ] add styles\n</fizz-plan>\nThen write the actual files immediately. CRITICAL: never say you are about to create a file and then stop; every file you intend to create MUST be emitted as a complete, closed block in the same response whenever possible:\n<fizz-file path=\"relative/path.ext\">\ncomplete file content\n</fizz-file>\nText outside a file block is not saved as code. Do not use ordinary Markdown fences for files unless the opening fence includes the file path. For existing files, patch with:\n<fizz-edit path=\"relative/path.ext\">\n<<<<<<< SEARCH\nexact existing lines\n=======\nreplacement lines\n>>>>>>> REPLACE\n</fizz-edit>\nYou may put several SEARCH/REPLACE blocks in one <fizz-edit>. Never use placeholders such as '// rest unchanged'. For new projects, create index.html first and every required CSS/JS/data file in dependency order. Keep replies to a few complete files at a time to avoid output truncation. HARD RULES: every reply either writes files / calls a tool, or ends the task with <fizz-done>; never say you will do something — do it in the same reply; after editing, check the result (run it, screenshot the preview); if something fails, read the error, fix the cause and try again. When complete, repeat the plan with finished tasks marked [x], then <fizz-done>what changed, how you checked it, anything left</fizz-done>. Do not claim success until you inspect the result.",
       "THE PREVIEW. Projects run in a browser preview with index.html as the entry point. Linked .css files and classic scripts are loaded from the project. ES modules work across files: <script type=\"module\" src=\"js/main.js\"></script> and import { x } from \"./state.js\" between project files (always with the .js extension). fetch(\"data/items.json\") returns project files. Bare imports (import confetti from \"canvas-confetti\") load from esm.sh automatically. Links between project pages work. Servers, build tools and npm scripts need the cloud sandbox.",
-      `TOOLS. You can use these tags; Fizz DEV runs them after your files are written, shows each as a step, and sends you the results in the next message so you can continue:\n${tools}\nUse tools to check your own work (run the script, take a screenshot of the preview) before you say it's done. Work in small steps. When everything works, finish without any tool tags.`,
+      `TOOLS. You can use these tags; Fizz DEV runs them after your files are written, shows each as a step, and sends you the results in the next message so you can continue:\n${tools}\nUse tools to check your own work (run the script, take a screenshot of the preview) before you say it's done. Work in small steps. When everything works and is checked, end with <fizz-done>a short summary</fizz-done>.`,
       githubContext,
       brandfetchContext,
       autoActionsContext,
@@ -662,8 +690,31 @@
   const MAX_STEPS = () => Math.min(200, Math.max(1, Number(data.settings.agentSteps) || 40));
   let stopLoop = false;
   // Per turn: how many times a cut-off reply was continued and how many self-checks ran.
-  let turn = { continues: 0, verifies: 0, emptyBuildRetries: 0 };
+  let turn = { continues: 0, verifies: 0, nudges: 0 };
   const MAX_CONTINUES = 4, MAX_VERIFIES = 3;
+  // Coding wants steady answers: a lower temperature for Build mode (Settings can change it; empty = the model's own).
+  const temperatureFor = (mode) => { const t = data.settings.temperature; return t === "" || t == null ? (mode === "build" ? 0.3 : undefined) : Number(t); };
+  const KEEP_GOING = "Keep going from where you stopped.";
+  /** The last task list in a reply (cheap: it runs on every render while a task streams). */
+  const planOf = (text) => {
+    let items = null;
+    for (const m of String(text || "").matchAll(PLAN_RE)) {
+      const it = m[1].split("\n").map((l) => /^\s*[-*]\s*\[( |x|X)\]\s*(.+)$/.exec(l)).filter(Boolean).map((x) => ({ done: x[1] !== " ", text: x[2].trim().slice(0, 160) }));
+      if (it.length) items = it.slice(0, 14);
+    }
+    return items;
+  };
+  /** The task list of the task in progress (also across "Keep going"), or null. */
+  function currentPlan() {
+    const msgs = chat()?.messages || [];
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i];
+      if (m.role === "user" && !m.auto && m.content !== KEEP_GOING) break;
+      const pl = m.role === "assistant" && m.content ? planOf(m.content) : null;
+      if (pl) return pl;
+    }
+    return null;
+  }
   const estimateTokens = F.agentCore.estimateTokens;
   /** Where an earlier long session in this project left things — for chats that don't carry that summary themselves. */
   function sessionNote() {
@@ -725,7 +776,7 @@
     return true;
   }
 
-  let netRetries = 0;
+  let netRetries = 0, busyRetries = 0;
   /** Resolves when the page is visible and online again (at once if it already is), then gives the network a moment. */
   const waitUntilBack = () => new Promise((resolve) => {
     const ok = () => !document.hidden && navigator.onLine !== false;
@@ -737,7 +788,7 @@
     const p = project();
     const c = chat();
     if (step === 1 && F.mcp && !F.mcp.loaded()) await Promise.race([F.mcp.refresh().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
-    if (step === 1) { stopLoop = false; turn = { continues: 0, verifies: 0, emptyBuildRetries: 0 }; }
+    if (step === 1) { stopLoop = false; turn = { continues: 0, verifies: 0, nudges: 0 }; busyRetries = 0; }
     if (contextUse().pct >= 70) await compactChat({ quiet: true, auto: true });
     const lastUser = [...c.messages].reverse().find((m) => m.role === "user" && !m.auto) || {};
     const skills = F.skills.forMessage(data, p.skills || [], lastUser.content || "");
@@ -754,7 +805,7 @@
     try {
       const r = await F.aiStream(data.settings, {
         system: systemPrompt(skills, { mentions: lastUser.mentions || [], mcpMentions: lastUser.mcpMentions || [], selection: lastUser.selection || null, text: lastUser.content || "" }),
-        messages: c.messages.slice(0, -1).map((m) => (m.summary ? { ...m, role: "user" } : m)), signal: state.controller.signal,
+        messages: c.messages.slice(0, -1).map((m) => (m.summary ? { ...m, role: "user" } : m)), signal: state.controller.signal, temperature: temperatureFor(reply.mode),
         onText: (_d, full) => {
           reply.content = full;
           const now = Date.now();
@@ -768,6 +819,7 @@
         },
       });
       reply.content = r.text;
+      if (r.switched) reply.note = r.switched;
       if (r.stop === "refusal" && !r.text) reply.error = "Fizz Code can't help with that request.";
       if (r.stop === "max_tokens") reply.cutOff = true;
     } catch (e) {
@@ -775,7 +827,11 @@
       else if (e.message === "NO_KEY") Object.assign(reply, { error: "Add your key in Settings → AI, or switch to Fizz AI.", soft: true });
       else if (F.agentCore.isContextOverflow(e)) Object.assign(reply, { error: `This conversation is too long for the model (${e.message}). Start a new chat with /new, or choose a model with a bigger context in Settings → AI.`, overflow: true, soft: true });
       else if (!e.status && /network|failed to fetch|load failed|connection|lost touch|stream/i.test(String(e.message || e))) Object.assign(reply, { error: "The connection dropped (the page was in the background or the network changed). Continuing…", soft: true, netLost: true });
-      else Object.assign(reply, { error: e.message, soft: [404, 429, 503].includes(e.status) });
+      else {
+        // Busy, rate-limited or briefly down: wait (1s, 3s, 9s or what Retry-After asks) and run this step again.
+        const again = e.code === "quota" ? { action: "fail" } : F.agentCore.providerRetry({ status: e.status || 0, message: e.message, retryAfter: e.retryAfter, attempt: busyRetries, maxRetries: 3, maxWaitMs: 60_000 });
+        Object.assign(reply, { error: e.message, soft: [404, 429, 503].includes(e.status) || again.action === "retry", ...(again.action === "retry" ? { retryIn: again.waitMs } : {}) });
+      }
     } finally {
       clearInterval(tick);
       reply.pending = false;
@@ -817,7 +873,22 @@
         return generate({ step, retried: true, local: true });
       }
     }
-    if (!reply.error) netRetries = 0;
+    if (reply.retryIn && !stopLoop && c.messages.includes(reply)) {
+      busyRetries++;
+      reply.retrying = `${String(reply.error).replace(/\.$/, "")} — trying again in ${Math.round(reply.retryIn / 1000)}s`;
+      state.controller = new AbortController();
+      const wait = state.controller.signal;
+      renderAll();
+      await new Promise((ok) => { const t = setTimeout(ok, reply.retryIn); wait.addEventListener("abort", () => { clearTimeout(t); stopLoop = true; ok(); }, { once: true }); });
+      state.controller = null;
+      if (!stopLoop && c.messages.includes(reply)) {
+        c.messages.splice(c.messages.indexOf(reply), 1);
+        save(); renderAll();
+        return generate({ step, retried: true, local: true });
+      }
+      delete reply.retrying;
+    }
+    if (!reply.error) { netRetries = 0; busyRetries = 0; }
     if (reply.error) return finishLoop(reply);
     if ((reply.staged || []).some((x) => !x.decided)) return finishLoop(reply, "review");
     if (reply.changes?.length) {
@@ -836,24 +907,18 @@
     const editErrors = Object.entries(reply.editErrors || {});
     if (reply.hookErrors) editErrors.push(["", reply.hookErrors]);
     if (asked || waiting || stopLoop) return finishLoop(reply, asked ? "question" : waiting ? "approval" : "stopped");
-    // A common failure mode is a model narrating that it will create a file, then ending
-    // without any executable file block or tool call. Retry once with an explicit instruction.
+    // The task goes on until it is really done: a reply that announced its next step, left tasks open or did
+    // nothing gets an automatic "continue" (at most 3 in a row); <fizz-done> plus passing checks ends it.
     const parsedNow = parseAssistant(reply.content || "", { fences: reply.mode === "build" || !reply.mode });
     const hasArtifacts = Boolean((reply.changes || []).length || parsedNow.files.some((x) => x.closed) || parsedNow.edits.length || parsedNow.tools.length);
-    const narratedIntent = F.agentCore.narratesWork(parsedNow.prose);
-    const next = F.agentCore.nextStep({ asked, waiting, stopped: stopLoop, mode: reply.mode, hasArtifacts, narratedIntent, cutOff: reply.cutOff, results: results.length, editErrors: editErrors.length, step: reply.step, maxSteps: MAX_STEPS(), maxContinues: MAX_CONTINUES, turn });
-    if (next.action === "retry-narration") {
-      turn.emptyBuildRetries++;
-      chat().messages.push({
-        id: F.uid(), role: "user", auto: true, autoLabel: "Asked Fizz Code to apply the work instead of narrating",
-        content: "Your previous response only described work but did not create a project file or run a tool. Do the work now. For each file, output a complete <fizz-file path=\"relative/path.ext\">...</fizz-file> block. Do not say what you are going to do; emit the actual file contents. If a command is required, use <fizz-run>command</fizz-run>. Keep it concise and create the requested files.",
-        mode: "build", at: Date.now()
-      });
+    const open = (currentPlan() || []).filter((x) => !x.done).map((x) => x.text);
+    const next = F.agentCore.nextStep({ asked, waiting, stopped: stopLoop, mode: reply.mode, hasArtifacts, announced: F.agentCore.announcesWork(parsedNow.prose), done: Boolean(parsedNow.done), openPlan: open.length, failed: results.filter((t) => t.status === "failed").length, cutOff: reply.cutOff, results: results.length, editErrors: editErrors.length, step: reply.step, maxSteps: MAX_STEPS(), maxContinues: MAX_CONTINUES, turn });
+    if (next.action === "nudge") {
+      turn.nudges = (turn.nudges || 0) + 1;
+      const label = next.why === "plan" ? `${open.length} task${open.length === 1 ? " is" : "s are"} still open — continuing` : next.why === "announced" ? "Fizz Code said what it would do next — asked it to do it" : "Asked Fizz Code to do the work instead of describing it";
+      chat().messages.push({ id: F.uid(), role: "user", auto: true, notice: label, autoLabel: label, content: F.agentCore.nudgeText(next.why, { open, last: next.last, mode: reply.mode }), mode: reply.mode, at: Date.now() });
       save();
       return generate({ step: reply.step + 1 });
-    }
-    if (next.narrationFailed) {
-      reply.error = "Fizz Code described the work but still did not create a file or run a tool. Try asking it to create the files directly, or check that the selected model supports the requested output format.";
     }
     const cut = next.cut;
     if (next.action === "finish" && cut) {
@@ -874,11 +939,16 @@
       }
       return (await selfCheck(reply)) ? undefined : finishLoop(reply, "done");
     }
-    if (next.action === "finish") { reply.loopStopped = true; save(); renderThread(); return finishLoop(reply, "limit"); }
+    if (next.action === "finish") {
+      // The step budget, or three reminders without progress: say so in one line and offer Keep going.
+      reply.content += `\n\n*${next.why === "blocked" ? F.agentCore.BLOCKED_NOTE[next.reason] || "Fizz Code stopped before the task was done. Press Keep going to continue." : `Paused after ${reply.step} steps (the limit in Settings → Fizz DEV → Steps per task). Press Keep going to continue.`}*`;
+      reply.loopStopped = true; save(); renderThread(); return finishLoop(reply, "limit");
+    }
+    turn.nudges = 0; // real progress: reminders start again from zero
     const parts = results.map((t) => `<tool-result tool="${t.type}" request="${esc(toolLabel(t)).slice(0, 200)}" ok="${t.status === "done"}">\n${scrubSecrets(String(t.result?.text || "").slice(0, 12_000))}\n</tool-result>`);
     for (const [path, err] of editErrors) if (!path) parts.push(`${err}\nA hook (.fizz/hooks.json) failed after your edit: fix what it reports.`); else parts.push(`<tool-result tool="edit" request="${esc(path)}" ok="false">\n${err}\n${String(err).startsWith("Blocked:") ? "The file was not changed. Don't write it again or work around it: continue without it, or tell the user." : "The file was not changed. Send the edit again with SEARCH text copied exactly from the current file, or rewrite the whole file with <fizz-file>."}\n</tool-result>`);
     const images = results.filter((t) => t.result?.sendImages !== false).flatMap((t) => (t.result?.images || []).slice(0, 2)).slice(0, 3).map((src, k) => ({ type: "image", name: `screenshot-${k + 1}.jpg`, mime: src.slice(5, src.indexOf(";")), data: src.split(",")[1] }));
-    let tail = "Continue the task from here. Fix anything that failed. If everything works, finish with the updated <fizz-plan> and a short summary, without tool tags.";
+    let tail = F.agentCore.CONTINUE_TAIL;
     if (cut) {
       turn.continues++;
       const parsed = parseAssistant(reply.content);
@@ -918,7 +988,7 @@
     try {
       r = await F.conn.sandbox({
         action: "agent-start", projectId: p.id, files: cloudFiles(p.files), ai, remote: Boolean(p.remote),
-        run: { system, messages: history.map(conv), mode: state.mode, step: 1, maxSteps: MAX_STEPS(), modelLabel: holder.model, perm: { mode: F.perm.mode(), rules: F.perm.rules(), project: F.perm.projectRules(p), projectTrusted: F.perm.projectTrusted(p) } },
+        run: { system, messages: history.map(conv), mode: state.mode, step: 1, maxSteps: MAX_STEPS(), temperature: temperatureFor(state.mode), contextWindow: Number(data.settings.contextWindow) || undefined, modelLabel: holder.model, perm: { mode: F.perm.mode(), rules: F.perm.rules(), project: F.perm.projectRules(p), projectTrusted: F.perm.projectTrusted(p) } },
       });
       if (!r?.runId) throw new Error("the sandbox didn't start the run");
     } catch (e) {
@@ -979,7 +1049,7 @@
       const src = st.reply;
       let m = c.messages.find((x) => x.id === src.id);
       if (!m) { m = { ...src, tools: undefined }; c.messages.push(m); }
-      Object.assign(m, { content: src.content, pending: src.pending, error: src.error, soft: src.soft, cutOff: src.cutOff });
+      Object.assign(m, { content: src.content, pending: src.pending, error: src.error, soft: src.soft, cutOff: src.cutOff, retrying: src.retrying || "", note: src.note || m.note || "" });
       // A repository in the sandbox: files the run read from disk come first, so edits apply to the same text here.
       for (const [path, text] of Object.entries(src.pulled || {})) if (typeof text === "string" && validPath(path) && p0.files[path] === undefined) p0.files[path] = text;
       if (src.pending) continue;
@@ -1044,7 +1114,7 @@
     }
     // Done, or handed back: carry on here exactly where the cloud stopped (its own checks, tools it couldn't run, OKs).
     stopLoop = false;
-    turn = { continues: 0, verifies: 0, emptyBuildRetries: 0 };
+    turn = { continues: 0, verifies: 0, nudges: 0, ...(r.turn || {}) };
     save(); renderAll();
     if (!last) return;
     if (last.error) return finishLoop(last);
@@ -2631,7 +2701,7 @@
     if (t.dataset.restore && !state.controller) restoreTo(t.dataset.restore);
     if (t.dataset.editMsg && !state.controller) { state.editing = t.dataset.editMsg; renderThread(); const ta = $(`[data-edit-form="${CSS.escape(t.dataset.editMsg)}"] textarea`); ta?.focus(); ta?.setSelectionRange(ta.value.length, ta.value.length); }
     if (t.hasAttribute("data-edit-cancel")) { state.editing = null; renderThread(); }
-    if (t.dataset.continue && !state.controller) sendText("Keep going from where you stopped.");
+    if (t.dataset.continue && !state.controller) sendText(KEEP_GOING);
     if (t.classList.contains("ask-opt")) {
       const box = t.closest(".ask");
       const multi = box.querySelector("form").dataset.multi === "true";

@@ -1,4 +1,5 @@
 // Fizz AI proxy core, shared by the Netlify edge function and the Vercel function.
+import { providerRetry } from "./agent-core.mjs";
 // Streams completions from OpenRouter using the site owner's key, with a per-visitor daily quota.
 // Host-specific pieces are passed in: env lookup, client IP and a quota counter `bump(key, limit) -> boolean`.
 // Which AI service the site owner configured. OpenRouter wins if both keys are set.
@@ -60,7 +61,10 @@ export async function handleChat(req, { env, ip, bump, run = null }) {
   const allowed = (env("FIZZ_MODELS") || "").split(",").map((s) => s.trim()).filter(Boolean);
   const model = own ? backend.model : allowed.includes(body.model) ? body.model : backend.model;
 
-  // Busy models (429/500/503) are retried once, then each model in FIZZ_FALLBACK_MODELS is tried in order.
+  // Coding turns ask for a steadier, lower temperature (0–1). Only on Fizz AI's own backend (OpenRouter / Gemini
+  // accept it); a user's own provider may be a model that rejects anything but its default, so it's never sent there.
+  const temp = Number(body.temperature);
+  const temperature = !own && body.temperature != null && Number.isFinite(temp) ? { temperature: Math.min(1, Math.max(0, temp)) } : {};
   const call = (m) => backend.name === "anthropic" ? fetch(backend.url, {
     method: "POST",
     headers: { "x-api-key": backend.key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
@@ -73,28 +77,34 @@ export async function handleChat(req, { env, ip, bump, run = null }) {
       model: m,
       stream: true,
       max_tokens: Math.min(Number(env("FIZZ_MAX_TOKENS") || 16000), 32000),
+      ...temperature,
       messages: [{ role: "system", content: String(body.system || "").slice(0, 200_000) }, ...body.messages],
       // Image and video models answer with media (OpenRouter sends it as delta.images / delta.videos).
       ...(/image|imagen|flux|dall-?e|gpt-image|seedream|nano-?banana|riverflow/i.test(m) ? { modalities: ["image", "text"] } : /veo|sora|kling|wan-?2|hailuo|video/i.test(m) ? { modalities: ["video", "text"] } : {}),
     }),
     signal: req.signal,
   }).catch(() => null);
-  const busy = (r) => r && [408, 425, 429, 500, 502, 503, 504].includes(r.status);
+  // A busy model is retried with a back-off (1s, then 3s, or a short Retry-After). A model that hit a daily /
+  // free-tier limit, isn't available, or stays busy is replaced by the next one in FIZZ_FALLBACK_MODELS, and the
+  // reply says so in the x-fizz-switch header ("from|to|why") so the page can show one quiet line.
   const fallbacks = own ? [] : (env("FIZZ_FALLBACK_MODELS") || "").split(",").map((x) => x.trim()).filter((x) => x && x !== model);
-  let upstream = await call(model);
-  // A rejected fetch is returned as null by call(); treat it like a transient outage so
-  // one network blip doesn't skip the retry and prevent configured fallback models from running.
-  if (!upstream || busy(upstream)) {
-    await new Promise((ok) => setTimeout(ok, 900));
-    upstream = await call(model);
-  }
-  for (const m of fallbacks) {
-    if (upstream && !busy(upstream)) break;
-    upstream = await call(m);
+  const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  let upstream = null, detail = "", used = model, firstWhy = "";
+  chain: for (const [i, m] of [model, ...fallbacks].entries()) {
+    for (let attempt = 0; ; attempt++) {
+      upstream = await call(m);
+      used = m;
+      if (upstream?.ok || req.signal?.aborted) break chain;
+      detail = upstream ? await upstream.text().catch(() => "") : "";
+      const next = providerRetry({ status: upstream?.status || 0, message: detail || "network error", retryAfter: upstream?.headers.get("retry-after"), attempt, maxRetries: i === 0 ? 2 : 1, maxWaitMs: 4000 });
+      if (next.action === "retry") { await pause(next.waitMs); continue; }
+      if (next.action === "fail") break chain;
+      if (i === 0) firstWhy = next.why;
+      break; // try the next model
+    }
   }
   if (!upstream) return err(502, "Couldn't reach the AI service. Please try again.", "upstream");
   if (!upstream.ok) {
-    const detail = await upstream.text().catch(() => "");
     console.error(backend.name, upstream.status, detail.slice(0, 500));
     // Include the provider's short reason (e.g. "API key not valid", unknown model); it never contains the key.
     let reason = "";
@@ -104,7 +114,11 @@ export async function handleChat(req, { env, ip, bump, run = null }) {
       ? `Your own AI key reached its limit${/free_tier/i.test(detail) ? " (free tier: about 20 requests a day for this model)" : ""}. Pick another model in the model menu, wait for the limit to reset, or turn on billing for the key.${reason ? ` (${reason.split("\n")[0].slice(0, 140)})` : ""}`
       : `Your AI service is rate-limiting this key right now. Wait a minute and try again, or pick another model.${reason ? ` (${reason.split("\n")[0].slice(0, 140)})` : ""}`)
       : upstream.status === 429 ? "Fizz is very busy right now. Please try again in a moment." : upstream.status === 402 ? "Fizz AI is temporarily unavailable." : `The AI service returned an error${reason ? `: ${reason}` : ""}. Please try again.`;
-    return err(upstream.status === 429 ? 429 : 502, msg, "upstream");
+    const res = err(upstream.status === 429 ? 429 : 502, msg, "upstream");
+    const wait = upstream.headers.get("retry-after");
+    if (wait) res.headers.set("Retry-After", wait);
+    return res;
   }
+  if (used !== model) headers.set("x-fizz-switch", [model, used, firstWhy || "busy"].join("|").replace(/[^\x20-\x7e]/g, ""));
   return new Response(upstream.body, { headers });
 }
