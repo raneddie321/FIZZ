@@ -74,6 +74,9 @@ function runInput(r) {
     system: str(r.system, 400_000), messages, mode: ["build", "plan", "ask", "do"].includes(r.mode) ? r.mode : "build",
     step: Math.max(1, Math.min(40, Number(r.step) || 1)), maxSteps: Math.max(1, Math.min(200, Number(r.maxSteps) || 40)),
     model: str(r.model, 200), modelLabel: str(r.modelLabel, 120),
+    // Coding turns ask Fizz AI for a steadier temperature; the context size the user set, if any.
+    ...(Number.isFinite(Number(r.temperature)) && r.temperature !== null && r.temperature !== "" ? { temperature: Math.min(1, Math.max(0, Number(r.temperature))) } : {}),
+    ...(Number(r.contextWindow) >= 2000 ? { contextWindow: Math.round(Number(r.contextWindow)) } : {}),
     perm: { mode: ["auto", "ask", "plan", "read-only"].includes(perm.mode) ? perm.mode : "auto", rules: perm.rules || null, project: perm.project || null, projectTrusted: Boolean(perm.projectTrusted) },
   };
 }
