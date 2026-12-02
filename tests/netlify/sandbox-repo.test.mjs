@@ -10,7 +10,8 @@ const sbx = {
     const script = p.args?.[1] || "";
     cmds.push(script);
     let out = "", code = 0;
-    if (/git add -A/.test(script)) out = globalThis.pushOut ?? "PUSHED 0123456789abcdef0123456789abcdef01234567\n";
+    if (/@@FIZZ-DIFF@@/.test(script)) out = " M src/a.js\n?? new.txt\n@@FIZZ-DIFF@@\ndiff --git a/src/a.js b/src/a.js\n-1\n+2\n";
+    else if (/git add -A /.test(script) && /commit/.test(script)) out = globalThis.pushOut ?? "PUSHED 0123456789abcdef0123456789abcdef01234567\n";
     else if (/git .*clone/.test(script)) { cloned = !/nope/.test(script); code = cloned ? 0 : 128; out = cloned ? "" : "fatal: repository 'https://x-access-token:SECRET@github.com/me/nope' not found"; }
     else if (/test -d .*\.git/.test(script)) out = cloned ? "yes\n" : "";
     else if (/rev-parse/.test(script)) out = "main\nabc123\n";
@@ -58,3 +59,8 @@ assert.deepEqual(await lib.gitPush({ ...A, branch: "fizz/x" }), { pushed: false,
 globalThis.pushOut = "NO_GITHUB\n";
 await assert.rejects(lib.gitPush({ ...A, branch: "fizz/x" }), /Connect GitHub/);
 console.log("Sandbox push tests passed");
+cloned = true;
+r = await lib.look({ ...A, kind: "diff" });
+assert.deepEqual(r.changed, [{ status: "M", path: "src/a.js" }, { status: "??", path: "new.txt" }]);
+assert.match(r.diff, /^diff --git a\/src\/a.js/);
+console.log("Sandbox diff tests passed");

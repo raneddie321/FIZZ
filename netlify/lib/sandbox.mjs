@@ -230,6 +230,12 @@ export async function look({ userId, projectId, kind, pattern = "", path = "", g
     const matches = lines.slice(0, n).map((l) => { const m = /^(.*?):(\d+):(.*)$/.exec(l); return m ? { path: m[1], line: Number(m[2]), text: m[3].trim().slice(0, 240) } : null; }).filter(Boolean);
     return { matches, truncated: lines.length > n, error: r.code > 1 ? String(r.err || "").slice(0, 300) : "" };
   }
+  // What changed in a cloned repository since the clone: changed paths, then the diff (new files included).
+  if (kind === "diff") {
+    const r = await sh(sbx, `cd ${APP} && test -d .git && git add -A -N . 2>/dev/null; git status --porcelain 2>/dev/null | head -n 500; echo '@@FIZZ-DIFF@@'; git diff --no-color 2>/dev/null | head -c 400000`);
+    const [status = "", diff = ""] = String(r.out || "").split("@@FIZZ-DIFF@@\n");
+    return { changed: status.split("\n").filter(Boolean).map((l) => ({ status: l.slice(0, 2).trim(), path: l.slice(3) })), diff };
+  }
   if (kind === "read") {
     const out = {};
     let total = 0;
