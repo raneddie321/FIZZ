@@ -2,7 +2,7 @@ import { env, error, getBigCookie, getCookie, json, readJson, sameOrigin, seal, 
 import { requireUser } from "../netlify/lib/auth.mjs";
 import { quotaCounter, today } from "../netlify/lib/kv.mjs";
 import { Sandbox } from "@vercel/sandbox";
-import { agentPoll, agentResume, agentStart, agentStop, clone, cloneStatus, look, run, sandboxEnabled, setSandboxModule, stop, wait } from "../netlify/lib/sandbox.mjs";
+import { agentPoll, agentResume, agentStart, agentStop, clone, cloneStatus, gitPush, look, run, sandboxEnabled, setSandboxModule, stop, wait } from "../netlify/lib/sandbox.mjs";
 import { randomBytes } from "node:crypto";
 
 // Imported statically so Vercel bundles the SDK with this function.
@@ -38,6 +38,7 @@ export async function POST(req) {
       return json(await look({ ...args, kind: String(body.kind || ""), pattern: String(body.pattern || ""), path: String(body.path || ""), glob: String(body.glob || "").slice(0, 200), ignoreCase: Boolean(body.ignoreCase), max: body.max, paths: Array.isArray(body.paths) ? body.paths.map(String) : [] }));
     }
     if (body.action === "stop") return json(await stop(args));
+    if (body.action === "git-push") return json(await gitPush({ ...args, branch: String(body.branch || ""), message: String(body.message || "") }));
     // Fizz Code's cloud runner: the task keeps going in the sandbox when the page is closed.
     if (body.action === "agent-start") {
       if (!(await quotaCounter()(`${today()}/sandbox/${who.userId}`, Number(env("FIZZ_SANDBOX_LIMIT") || 60)))) return error(429, "You've reached today's sandbox limit. Try again tomorrow.", "quota");

@@ -136,6 +136,31 @@ const TREE_CMD = `cd ${APP} && find . -type f -not -path './.git/*' -not -path '
  * git clone (shallow) into the sandbox. A big repository can take minutes: the clone keeps going in the background and
  * cloneStatus() picks it up. → { tree: [{ path, size }], files: count, truncated, branch, sha } or { running: true, progress }
  */
+/**
+ * Commits everything changed in a cloned repository and pushes it to a branch of its own (never the default branch
+ * by name: the app always sends a fizz/… branch), with the GitHub connection the clone was made with.
+ * → { pushed, branch, commit } or { pushed: false, nothing: true } when there is nothing to commit.
+ */
+export async function gitPush({ userId, projectId, branch, message = "Changes from Fizz" }) {
+  if (!validBranch(branch) || !String(branch).startsWith("fizz/")) throw Object.assign(new Error("Push to a fizz/… branch."), { status: 400 });
+  const sbx = await open(userId, projectId);
+  const cred = "/tmp/fizz-git-cred";
+  const auth = `-c credential.helper='!f() { echo username=x-access-token; echo "password=$(cat ${cred})"; }; f'`;
+  const msg = String(message || "Changes from Fizz").replace(/[\r\0]/g, "").slice(0, 2000);
+  const script = `cd ${APP} && test -d .git || { echo NO_REPO; exit 3; }
+test -f ${cred} || { echo NO_GITHUB; exit 4; }
+git add -A && if git diff --cached --quiet; then echo NOTHING; exit 0; fi
+git -c user.name='Fizz' -c user.email='fizz@raneddie.com' commit -q -m ${q(msg)} && git ${auth} push -q origin HEAD:refs/heads/${q(branch)} 2>&1 && echo "PUSHED $(git rev-parse HEAD)"`;
+  const r = await sh(sbx, script, 120_000);
+  const out = `${r.out || ""}\n${r.err || ""}`.replace(/x-access-token:[^@\s]+@/g, "");
+  if (/NO_REPO/.test(out)) throw Object.assign(new Error("The repository isn't in the cloud sandbox any more. Open it again."), { status: 410, code: "gone" });
+  if (/NO_GITHUB/.test(out)) throw Object.assign(new Error("Connect GitHub first."), { status: 401, code: "github" });
+  if (/NOTHING/.test(out)) return { pushed: false, nothing: true };
+  const m = /PUSHED ([0-9a-f]{40})/.exec(out);
+  if (!m) throw Object.assign(new Error(`git push failed: ${out.slice(-500)}`), { status: 502 });
+  return { pushed: true, branch, commit: m[1] };
+}
+
 export async function clone({ userId, projectId, url, branch = "", token = "", waitMs = 50_000 }) {
   if (!validRepoUrl(url)) throw Object.assign(new Error("Only https://github.com/owner/repo repositories can be cloned."), { status: 400 });
   if (branch && !validBranch(branch)) throw Object.assign(new Error("Invalid branch."), { status: 400 });

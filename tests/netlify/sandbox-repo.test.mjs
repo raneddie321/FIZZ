@@ -10,7 +10,8 @@ const sbx = {
     const script = p.args?.[1] || "";
     cmds.push(script);
     let out = "", code = 0;
-    if (/git .*clone/.test(script)) { cloned = !/nope/.test(script); code = cloned ? 0 : 128; out = cloned ? "" : "fatal: repository 'https://x-access-token:SECRET@github.com/me/nope' not found"; }
+    if (/git add -A/.test(script)) out = globalThis.pushOut ?? "PUSHED 0123456789abcdef0123456789abcdef01234567\n";
+    else if (/git .*clone/.test(script)) { cloned = !/nope/.test(script); code = cloned ? 0 : 128; out = cloned ? "" : "fatal: repository 'https://x-access-token:SECRET@github.com/me/nope' not found"; }
     else if (/test -d .*\.git/.test(script)) out = cloned ? "yes\n" : "";
     else if (/rev-parse/.test(script)) out = "main\nabc123\n";
     else if (/find \. -type f/.test(script)) out = "13\tsrc/a.js\n200\tREADME.md\n";
@@ -45,3 +46,15 @@ assert.equal(r.files["missing.txt"], null);
 cloned = false;
 await assert.rejects(lib.look({ ...A, kind: "tree" }), (e) => e.code === "gone", "a reset sandbox says so");
 console.log("Sandbox repository tests passed");
+
+// Commit and push from the app: only to a fizz/… branch, the token never on the command line.
+r = await lib.gitPush({ ...A, branch: "fizz/fix-login", message: "Fix the login redirect" });
+assert.deepEqual(r, { pushed: true, branch: "fizz/fix-login", commit: "0123456789abcdef0123456789abcdef01234567" });
+assert.ok(cmds.at(-1).includes("HEAD:refs/heads/'fizz/fix-login'") && !cmds.at(-1).includes("SECRET-TOKEN"));
+await assert.rejects(lib.gitPush({ ...A, branch: "main" }), /fizz\//, "never straight to main");
+await assert.rejects(lib.gitPush({ ...A, branch: "fizz/../main" }));
+globalThis.pushOut = "NOTHING\n";
+assert.deepEqual(await lib.gitPush({ ...A, branch: "fizz/x" }), { pushed: false, nothing: true });
+globalThis.pushOut = "NO_GITHUB\n";
+await assert.rejects(lib.gitPush({ ...A, branch: "fizz/x" }), /Connect GitHub/);
+console.log("Sandbox push tests passed");
