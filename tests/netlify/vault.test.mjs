@@ -23,6 +23,7 @@ globalThis.fetch = async (url, init) => {
     finally { process.env.KV_REST_API_URL = "https://kv.test"; }
   }
   if (u.includes("jwks")) return new Response(JSON.stringify({ keys: [jwk] }));
+  if (u.endsWith("/sign_in_tokens")) { const b = JSON.parse(init.body); return new Response(JSON.stringify({ token: `ticket-for-${b.user_id}-${b.expires_in_seconds}` })); }
   return realFetch(url, init);
 };
 const token = (sub) => {
@@ -81,6 +82,14 @@ assert.equal(v.uid, "user_c", "the short-lived id says who it is");
 await vaultOut(back, v);
 [flat] = await kv.redis([["HGETALL", "fizz:u:user_c:conn"]]);
 assert.deepEqual(flat, ["fizz_gh", GH]);
+
+// 6. Signing in to the app: a session made in a browser tab becomes a one-time ticket for the app.
+const ticket = (await import("../../netlify/functions/app-ticket.mjs")).default;
+r = await ticket(new Request(`https://fizz.test/api/app-ticket?t=${token("user_a")}`));
+assert.equal(r.status, 302);
+assert.equal(r.headers.get("location"), "fizzapp://auth?ticket=ticket-for-user_a-120");
+r = await ticket(new Request("https://fizz.test/api/app-ticket?t=forged.token.x"));
+assert.equal(r.headers.get("location"), "https://fizz.test/app-auth.html?again=1", "a bad session goes back to sign in");
 
 globalThis.fetch = realFetch;
 console.log("Vault tests passed");

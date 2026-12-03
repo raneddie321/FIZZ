@@ -32,6 +32,16 @@
 
   const methods = {
     token: () => F.rid?.token() ?? null,
+    // The app signed in in a browser tab: make this session from the one-time ticket the server gave it.
+    useTicket: async ({ ticket }) => {
+      const clerk = await F.rid.load();
+      if (!clerk) throw new Error("RanEddie ID isn't available.");
+      const si = await clerk.client.signIn.create({ strategy: "ticket", ticket });
+      if (si.status !== "complete" || !si.createdSessionId) throw new Error("The sign-in ticket wasn't accepted. Try again.");
+      await clerk.setActive({ session: si.createdSessionId });
+      return (await F.rid.reconcile()) || null;
+    },
+    signOut: async () => { const clerk = await F.rid.load(); await clerk?.signOut(); F.auth.setRid?.(null); return true; },
     profile: async () => (await F.rid?.reconcile()) || null,
     status: () => F.serverStatus(true),
     systemPrompt: (args) => systemPrompt(args),

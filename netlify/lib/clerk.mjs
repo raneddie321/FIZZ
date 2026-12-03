@@ -22,6 +22,16 @@ async function clerkApi(path, init = {}) {
   return data;
 }
 
+/**
+ * A one-time sign-in ticket for this user (Clerk sign-in token, 2 minutes), so the Fizz app can take over a session
+ * made in a real browser tab (where Google sign-in works). Only metadata-free: it doesn't touch the user's data.
+ */
+export async function signInTicket(userId) {
+  const r = await clerkApi("/sign_in_tokens", { method: "POST", body: JSON.stringify({ user_id: userId, expires_in_seconds: 120 }) });
+  if (!r?.token) throw Object.assign(new Error("RanEddie ID didn't give a sign-in ticket."), { status: 502 });
+  return r.token;
+}
+
 /** True when an email already belongs to a RanEddie ID (so sign-up can say so on its first step). */
 export async function emailTaken(email) {
   const users = await clerkApi(`/users?email_address=${encodeURIComponent(email)}&limit=1`);

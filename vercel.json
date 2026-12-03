@@ -82,6 +82,10 @@
       "dest": "/api/data.mjs"
     },
     {
+      "src": "/api/app-ticket",
+      "dest": "/api/app-ticket.mjs"
+    },
+    {
       "src": "/api/browser",
       "dest": "/api/browser.mjs"
     },
