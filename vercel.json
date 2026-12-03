@@ -74,16 +74,12 @@
       "dest": "/api/account.mjs"
     },
     {
-      "src": "/api/sync",
-      "dest": "/api/sync.mjs"
-    },
-    {
       "src": "/api/data",
       "dest": "/api/data.mjs"
     },
     {
       "src": "/api/app-ticket",
-      "dest": "/api/app-ticket.mjs"
+      "dest": "/api/account.mjs?fn=app-ticket"
     },
     {
       "src": "/api/browser",
@@ -103,7 +99,7 @@
     },
     {
       "src": "/api/email-taken",
-      "dest": "/api/email-taken.mjs"
+      "dest": "/api/account.mjs?fn=email-taken"
     },
     {
       "src": "/api/ai/chat",

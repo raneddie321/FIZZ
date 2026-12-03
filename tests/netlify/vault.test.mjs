@@ -91,5 +91,10 @@ assert.equal(r.headers.get("location"), "fizzapp://auth?ticket=ticket-for-user_a
 r = await ticket(new Request("https://fizz.test/api/app-ticket?t=forged.token.x"));
 assert.equal(r.headers.get("location"), "https://fizz.test/app-auth.html?again=1", "a bad session goes back to sign in");
 
+// On Vercel the small RanEddie ID endpoints share one function (api/account.mjs, ?fn=…).
+const acct = await import("../../api/account.mjs");
+r = await acct.GET(new Request(`https://fizz.test/api/account.mjs?fn=app-ticket&t=${token("user_a")}`));
+assert.equal(r.headers.get("location"), "fizzapp://auth?ticket=ticket-for-user_a-120", "/api/app-ticket goes through api/account.mjs");
+
 globalThis.fetch = realFetch;
 console.log("Vault tests passed");

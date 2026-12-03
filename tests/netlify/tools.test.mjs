@@ -10,7 +10,8 @@ const O = "https://fizz.example";
 const realFetch = globalThis.fetch;
 
 const vWeb = await import("../../api/web/[action].mjs");
-const vSync = await import("../../api/sync.mjs");
+// The old sync (v1) is no longer a Vercel route (sync v2 is /api/data); its function is still tested here.
+const vSync = (await import("../../netlify/lib/vercel-adapter.mjs")).route((await import("../../netlify/functions/sync.mjs")).default, []);
 const sandbox = await import("../../netlify/lib/sandbox.mjs");
 const github = (await import("../../netlify/functions/github.mjs")).default;
 const { seal } = await import("../../netlify/lib/util.mjs");
