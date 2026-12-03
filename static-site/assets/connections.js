@@ -226,6 +226,13 @@
       frame: (url) => api(`/api/web/frame?${new URLSearchParams({ url })}`, { auth: true }),
     },
     sandbox: (body, signal) => api("/api/sandbox", { body, auth: true, signal }),
+    // Sync v2 (docs/sync.md).
+    data: {
+      changes: (since) => api(`/api/data?since=${Number(since) || 0}`, { auth: true }),
+      get: (id) => api(`/api/data?id=${encodeURIComponent(id)}`, { auth: true }),
+      put: (item) => api("/api/data", { method: "PUT", body: item, auth: true }),
+      remove: (id) => api(`/api/data?id=${encodeURIComponent(id)}`, { method: "DELETE", auth: true }),
+    },
     sync: {
       index: () => api("/api/sync", { auth: true }),
       get: (id) => api(`/api/sync?id=${encodeURIComponent(id)}`, { auth: true }),
