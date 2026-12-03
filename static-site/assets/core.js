@@ -259,7 +259,9 @@
   let statusPromise = null;
   function serverStatus(force) {
     if (!statusPromise || force) {
-      statusPromise = fetch("/api/status", { credentials: "same-origin", cache: "no-store" })
+      // Signed in: send the RanEddie ID token so connections saved to the account count on this device too.
+      const token = auth.rid() && window.FIZZ?.rid?.token ? Promise.race([window.FIZZ.rid.token().catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]) : Promise.resolve(null);
+      statusPromise = token.then((t) => fetch("/api/status", { credentials: "same-origin", cache: "no-store", headers: t ? { Authorization: `Bearer ${t}` } : {} }))
         .then((r) => (r.ok && (r.headers.get("content-type") || "").includes("json") ? r.json() : null))
         .catch(() => null)
         .then((s) => s || { server: false, ai: { configured: false }, connections: {}, google: { configured: false } })

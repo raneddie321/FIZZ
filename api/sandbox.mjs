@@ -9,7 +9,11 @@ import { randomBytes } from "node:crypto";
 setSandboxModule({ Sandbox });
 
 /** Vercel only: Fizz Code's Linux sandbox. */
-export async function POST(req) {
+import { vaultIn } from "../netlify/lib/vault.mjs";
+
+// The user's GitHub connection (for private repositories) may live in their account rather than this browser.
+export async function POST(original) {
+  const req = (await vaultIn(original).catch(() => ({ req: original }))).req;
   if (!sandboxEnabled()) return error(503, "The sandbox isn't turned on for this site (FIZZ_SANDBOX=on in Vercel).", "not_configured");
   if (!sameOrigin(req)) return error(403, "Not allowed.");
   const who = await requireUser(req);

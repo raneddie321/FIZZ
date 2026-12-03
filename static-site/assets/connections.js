@@ -42,7 +42,9 @@
     const headers = {};
     if (opts.body) headers["Content-Type"] = "application/json";
     // Fizz's own tools (search, sandbox, sync) know who is calling from the RanEddie ID session.
-    if (opts.auth) { const t = await F.rid?.token?.(); if (t) headers.Authorization = `Bearer ${t}`; }
+    // Fizz's own tools (search, sandbox, sync) — and connections, which belong to the account — know who is calling
+    // from the RanEddie ID session, on every call when signed in.
+    if (opts.auth || F.auth?.rid?.()) { const t = await F.rid?.token?.(); if (t) headers.Authorization = `Bearer ${t}`; }
     // A random id for this browser: keeps each device's cloud browser and limits apart when the site runs without
     // RanEddie ID on the server.
     if (opts.auth) headers["X-Fizz-Device"] = deviceId();

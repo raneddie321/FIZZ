@@ -50,9 +50,16 @@ Nothing is overwritten silently: a real conflict always leaves both versions.
 
 ## Connections
 
-`fizz:u:<uid>:conn:<provider>` holds the provider session sealed with AES-256-GCM (`FIZZ_SECRET`). Connecting from the
-web or the app saves it there as well as in the browser's cookie (kept during the move). Every server call that needs a
-connection reads the cookie first, then the account. Tokens never go to a device, into logs, or into RanEddie ID.
+`fizz:u:<uid>:conn` (a hash: cookie name → sealed value) holds each connection sealed with AES-256-GCM (`FIZZ_SECRET`),
+exactly as the cookie held it. `netlify/lib/vault.mjs` runs on every server call (the shared route):
+- a signed-in request (RanEddie ID token, or Clerk's `__session` cookie) gets the account's connections added as the
+  cookies the functions already read, when this device doesn't have them;
+- a connection a function saves or clears is saved to / removed from the account; one a browser already had is copied
+  to the account the first time it's seen (the move from cookies; the cookie keeps working);
+- the app opens a "connect" page in a browser tab with `?fizz_session=<token>`; the user is remembered for 15 minutes
+  (sealed, HttpOnly) so the provider's return lands in the account.
+Tokens never go to a device, into logs, or into RanEddie ID. MCP servers already live per account in Redis.
+Google (Gmail, Drive) uses Google's sign-in in each browser: its short-lived token stays on the device.
 
 ## Clients
 
