@@ -78,6 +78,10 @@
       "dest": "/api/sync.mjs"
     },
     {
+      "src": "/api/data",
+      "dest": "/api/data.mjs"
+    },
+    {
       "src": "/api/browser",
       "dest": "/api/browser.mjs"
     },

@@ -23,12 +23,23 @@ export async function redis(commands) {
     return r.result;
   });
 }
+const hash = (key) => { let h = memory.get(key); if (!(h instanceof Map)) { h = new Map(); memory.set(key, h); } return h; };
+/** For tests: forget everything kept in memory. */
+export const resetMemoryStore = () => memory.clear();
 function memoryCommand([cmd, key, ...args]) {
   if (memory.size > 50_000) memory.clear();
   switch (cmd) {
     case "GET": return memory.get(key) ?? null;
-    case "SET": memory.set(key, String(args[0])); return "OK";
-    case "DEL": memory.delete(key); return 1;
+    case "SET": {
+      // SET key value [NX] [PX ms] — NX: only when the key doesn't exist (a lock). Expiry isn't kept in memory.
+      if (args.map((a) => String(a).toUpperCase()).includes("NX") && memory.has(key)) return null;
+      memory.set(key, String(args[0])); return "OK";
+    }
+    case "HSET": { const h = hash(key); for (let i = 0; i < args.length; i += 2) h.set(String(args[i]), String(args[i + 1])); return args.length / 2; }
+    case "HGET": return hash(key).get(String(args[0])) ?? null;
+    case "HGETALL": return [...hash(key)].flat();
+    case "HDEL": { let n = 0; for (const f of args) n += hash(key).delete(String(f)) ? 1 : 0; return n; }
+    case "DEL": { let n = 0; for (const k of [key, ...args]) n += memory.delete(k) ? 1 : 0; return n; }
     case "INCR": { const n = Number(memory.get(key) || 0) + 1; memory.set(key, String(n)); return n; }
     case "EXPIRE": return 1;
     default: throw new Error(`Unsupported command ${cmd}`);
