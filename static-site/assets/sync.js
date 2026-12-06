@@ -189,7 +189,7 @@
     data = F.loadData(u);
     run();
     // Near real time: a cheap "anything new?" every 5 seconds while the page is visible.
-    poller = setInterval(() => { if (!document.hidden) run(); }, 5000);
+    poller = setInterval(() => { if (!document.hidden) run(); }, 20000); // every 20 s while the tab is open (free Upstash: ~500K commands a month)
     document.addEventListener("visibilitychange", () => { if (!document.hidden) schedule(300); });
     addEventListener("online", () => schedule(300));
   }
