@@ -22,7 +22,7 @@ HEAD = """<!doctype html>
 <script>try{{var t=localStorage.getItem("fizz.theme");t=t?JSON.parse(t):"system";if(t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.classList.add("dark")}}catch(e){{}}</script>
 <script src="assets/core.js?v=20261206-plans" defer></script>
 <script src="assets/raneddie-id.js?v=20261123-bidi" defer></script>
-<script src="assets/site.js?v=20261123-bidi" defer></script>
+<script src="assets/site.js?v=20261206-legal" defer></script>
 </head>
 <body>
 """
@@ -200,7 +200,8 @@ page("pricing.html", "Pricing · Fizz", "Fizz plans: Free, Pro, Supreme, Teams a
 <section class="section" style="padding-top:0"><div class="plans plans-5">{"".join(plan_html(*p) for p in plans)}</div>
 <p class="fine center"><a href="#" data-portal>Manage your subscription</a></p></section>
 <section class="section center" style="padding-top:0"><h2 class="h3">Credits</h2><p class="lead">For Fizz DEV in the desktop app and CLI, or when your plan's allowance runs out. Each message uses credits by model — lighter models use fewer. Credits last 12 months.</p>
-<div class="credit-packs">{"".join(f'<div class="plan"><h3>{label}</h3><div class="price soon" data-price="{pid}">Price coming soon</div><a class="btn btn-outline btn-block" href="#" data-checkout="{pid}">Buy</a></div>' for pid, label in credit_packs)}</div></section>
+<div class="credit-packs">{"".join(f'<div class="plan"><h3>{label}</h3><div class="price soon" data-price="{pid}">Price coming soon</div><a class="btn btn-outline btn-block" href="#" data-checkout="{pid}">Buy</a></div>' for pid, label in credit_packs)}</div>
+<p class="muted center" style="margin-top:16px">Payments are handled securely by PayPal. Cancel any time. By buying you agree to the <a href="terms.html">Terms of Service</a> and <a href="refunds.html">Refund Policy</a>.</p></section>
 <section class="section center" style="padding-top:0"><h2 class="h3">Fizz for Business</h2><p class="lead">Add your business, and Fizz suggests it when people ask about what you do. Promote it to show first (marked Sponsored).</p><a class="btn btn-lg" href="business.html">Add your business</a></section>
 <script src="assets/billing.js?v=20261206-pp" defer></script>
 """)
@@ -261,16 +262,35 @@ page("contact.html", "Contact support · Fizz", "Contact the RanEddie support te
 # ---------------- legal ----------------
 def legal(name, title, sections):
     page(name, f"{title} · Fizz", title, f"""
-<article class="legal"><h1 class="h2">{title}</h1><p>Last updated: to be determined</p>
-<div class="alert alert-warning"><div><strong>Placeholder document</strong><p>This page has not been reviewed by legal counsel. RanEddie will replace it with final terms before public launch.</p></div></div>
+<article class="legal"><h1 class="h2">{title}</h1><p>Last updated: December 6, 2026</p>
+<div class="alert alert-warning"><div><strong>Draft</strong><p>This document has not yet been reviewed by a lawyer and may change before paid plans launch.</p></div></div>
 {"".join(f"<h2>{h}</h2><p>{t}</p>" for h,t in sections)}</article>""")
 legal("terms.html", "Terms of Service", [
-  ("1. Agreement", "These terms govern your use of Fizz, Fizz DEV and related services provided by RanEddie."),
-  ("2. Accounts", "You need a RanEddie ID to use Fizz. You are responsible for activity on your account and for keeping your password and API keys secure."),
-  ("3. Acceptable use", "Don't use Fizz to break the law, harm others, or abuse AI systems or third-party services."),
-  ("4. AI output", "AI-generated content can be inaccurate. Review it before relying on it."),
-  ("5. Your content", "You keep ownership of the projects and content you create with Fizz DEV."),
-  ("6. Changes", "RanEddie may update these terms. Placeholder for termination, liability and governing law.")])
+  ("1. Agreement", "These terms govern your use of Fizz, Fizz DEV, the Fizz apps and related services (\"Fizz\") provided by RanEddie (\"we\"). By creating an account or using Fizz you agree to them. If you don't agree, don't use Fizz."),
+  ("2. Who can use Fizz", "You need a RanEddie ID. If you are under the age of majority where you live, you may use Fizz only with the permission of a parent or guardian, and only they may buy a paid plan, credits or promotion for you."),
+  ("3. Your account", "You are responsible for what happens on your account and for keeping your password and API keys safe. Tell us right away through the contact page if you think someone else is using it."),
+  ("4. Plans", "Free includes Fizz chat with Fizz's own models; Fizz DEV on the Free plan runs in the desktop app and CLI. Paid plans (Pro, Supreme, Teams, Enterprise) include Fizz DEV in the browser and the cloud and more models. What each plan includes is shown on the pricing page and may change; we will tell you before a change that reduces what you paid for."),
+  ("5. Payments and renewals", "Payments are processed by PayPal (and, later, Stripe). We never see or store your full card number. Subscriptions renew automatically every month at the price shown when you subscribed until you cancel. You can cancel any time from \"Manage subscription\"; you keep the plan until the end of the period you paid for. If we change a price, we will tell you at least 30 days before it applies to you. Prices are in US dollars; your bank may add fees or taxes."),
+  ("6. Credits", "Credits pay for AI usage beyond your plan, for example Fizz DEV on the Free plan. Credits are not money, can't be transferred or exchanged for cash, and are used up as you use Fizz. Unused credits do not expire while your account is open."),
+  ("7. Refunds", "See the Refund Policy (refunds.html). Nothing in these terms limits rights you have under consumer protection law."),
+  ("8. Fizz for Business", "Businesses you list must be real, yours (or ones you are allowed to represent), and described truthfully. Every listing is reviewed before it is shown and we may reject or remove any listing. Promoted listings are marked \"Sponsored\" and are shown only to people on the Free plan. Promotion does not guarantee views, clicks or customers."),
+  ("9. Acceptable use", "Don't use Fizz to break the law, harm or harass others, create malware, scam people, infringe others' rights, get around usage limits, or overload or attack Fizz or the services it connects to. We may limit, suspend or close accounts that do."),
+  ("10. AI output", "AI can be wrong, incomplete or out of date. Check its answers and code before relying on them, especially for health, legal, money or safety matters. You are responsible for what you do with it."),
+  ("11. Your content", "You keep ownership of your chats, projects and the content you create with Fizz. You give us only the permission needed to store, process and show it to provide Fizz to you."),
+  ("12. Connected services", "When you connect services like Google, GitHub or Vercel, Fizz acts on them only when you ask. Their own terms also apply."),
+  ("13. Service changes and availability", "We work to keep Fizz running but can't promise it will always be available or error-free. We may change or stop features. If we stop a paid service you paid for in advance, we will refund the unused part."),
+  ("14. Liability", "Fizz is provided \"as is\". To the extent the law allows, we are not liable for indirect or consequential losses, and our total liability to you is limited to the amount you paid us in the 12 months before the claim."),
+  ("15. Ending", "You can delete your account at any time from Settings. We may close an account that breaks these terms; if we close it without a reason caused by you, we will refund unused prepaid amounts."),
+  ("16. Law", "These terms are governed by the laws of the State of Israel, and the courts of Tel Aviv have jurisdiction, unless the consumer law of your country gives you other rights."),
+  ("17. Changes and contact", "We may update these terms and will tell you about important changes before they apply. Questions: use the contact page (contact.html).")])
+legal("refunds.html", "Refund Policy", [
+  ("Subscriptions (Pro, Supreme)", "Cancel any time from \"Manage subscription\" (on PayPal: Settings → Payments → Automatic payments). You keep your plan until the end of the month you paid for and you won't be charged again. If you cancel within 14 days of your first payment for a plan, you can ask for a full refund of that payment. Later monthly renewals are not refunded, except where the law requires it or Fizz didn't work because of a problem on our side."),
+  ("Credits", "Unused credit packs can be refunded in full within 14 days of purchase. Credits you have already used are not refundable. If part of a pack was used, we refund the unused part in proportion."),
+  ("Fizz for Business promotion", "Cancel any time; the promotion runs until the end of the paid month. A refund of the first month is available within 14 days if the promotion hasn't started showing yet. If we reject or remove a listing that you paid to promote (not because it broke our rules), we refund the unused part."),
+  ("Mistakes and problems", "Charged twice, charged after cancelling, or paid but didn't get what you bought? Contact us and we will fix it or refund you."),
+  ("How to ask for a refund", "Use the contact page (contact.html) with the email of your RanEddie ID, what you bought and the date. We reply within 5 business days. Refunds go back to the original payment method through PayPal and usually arrive within 3–10 business days."),
+  ("Chargebacks", "Please contact us before opening a dispute with PayPal or your bank — it is usually faster. Purchases under an open dispute may be paused until it is resolved."),
+  ("Your legal rights", "This policy does not limit any right you have under consumer protection law, including the Israeli Consumer Protection Law where it applies.")])
 legal("privacy.html", "Privacy Policy", [
   ("1. Information stored", "Your chats, projects, API keys and settings are stored in your browser's local storage on your device. You sign in with a RanEddie ID."),
   ("RanEddie ID", "If you sign in with RanEddie ID, your account (email, username, date of birth and country you gave at sign-up) is managed by RanEddie through Clerk, our authentication provider. Fizz saves only a few small settings to your account — theme, response style, AI model and Fizz DEV mode — so they follow you to other devices. Your chats, projects and API keys are never sent to your account."),
@@ -278,6 +298,7 @@ legal("privacy.html", "Privacy Policy", [
   ("Google user data", "Fizz DEV can connect to your Google account only when you choose to, through Google's own sign-in window. With your permission it can use Gmail (read, search, write drafts and send emails), Google Calendar (read, create and delete events), Google Docs, Sheets and Slides (create, read and edit), Google Drive (search, read and upload files), Google Tasks and Google Contacts (read). It does this only to carry out what you ask Fizz Code to do in a chat. Sending an email, inviting people to an event and deleting an event always wait for your confirmation."),
   ("How Google data is handled", "Your Google access token stays in your browser tab and expires after about an hour; it is never sent to or stored on Fizz's servers. Requests go directly from your browser to Google. The Google data needed for a task (for example the emails Fizz Code found) is shown to the AI provider you chose so it can complete the task, and is kept in that chat in your browser (and in your RanEddie ID cloud sync if you turned it on). Fizz does not sell Google data, does not use it for advertising, does not use it to train AI models, and does not let anyone read it except to provide the feature you asked for, for security, or to comply with the law. You can disconnect Google at any time in Settings → Connections, and remove Fizz's access in your Google account at myaccount.google.com/permissions. Deleting a chat deletes the Google data in it."),
   ("Limited Use", "Fizz's use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements."),
+  ("Payments", "When you buy a plan, credits or a promotion, payment happens on PayPal's own page. Fizz never receives your card number. Fizz stores on your RanEddie ID account only what you bought (plan, renewal date, credit balance) and PayPal's ids for the purchase, so it works in every Fizz app."),
   ("3. Support messages", "Messages sent through the contact form are delivered to RanEddie's support team."),
   ("4. Your rights", "You can export your data or delete your account at any time from Settings."),
   ("5. Contact", "Questions about privacy or your data: use the contact page (contact.html) or email raneddie321@gmail.com.")])

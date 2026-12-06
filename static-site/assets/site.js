@@ -107,7 +107,7 @@
       <div class="theme-switch" role="group" aria-label="Theme">${["light", "dark", "system"].map((v) => `<button data-theme="${v}" aria-pressed="${t === v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("")}</div></div>
       ${col("Products", [["fizz.html", "Fizz"], ["fizz-dev.html", "Fizz DEV"], ["pricing.html", "Pricing"]])}
       ${col("Resources", [["product.html", "Overview"], ["faq.html", "FAQ"], ["contact.html", "Contact support"]])}
-      ${col("Legal", [["terms.html", "Terms of Service"], ["privacy.html", "Privacy Policy"]])}</div>
+      ${col("Legal", [["terms.html", "Terms of Service"], ["refunds.html", "Refund Policy"], ["privacy.html", "Privacy Policy"]])}</div>
       <div class="bottom"><div><span><span class="raneddie">RanEddie</span> &nbsp;© ${new Date().getFullYear()} RanEddie. All rights reserved.</span><span>Fizz and Fizz DEV are products of RanEddie.</span></div></div>`;
   }
 
