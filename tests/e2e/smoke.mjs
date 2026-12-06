@@ -31,7 +31,7 @@ async function open(viewport) {
   const errs = [], bodies = [];
   const script = [];
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ status: 200, body: "" }));
-  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, apps: [{ id: "telegram", name: "Telegram", connected: true, account: "@bot" }], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: { github: { configured: true, connected: false } }, google: {}, tools: { search: "wikipedia" } } }));
+  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, plan: "pro", apps: [{ id: "telegram", name: "Telegram", connected: true, account: "@bot" }], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: { github: { configured: true, connected: false } }, google: {}, tools: { search: "wikipedia" } } }));
   await ctx.route("**/api/ai/chat", async (r) => { bodies.push(r.request().postDataJSON()); const next = script.shift() ?? "Done."; await r.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: sse(next) }); });
   await ctx.route("**/api/connector/*/call", (r) => r.fulfill({ json: { status: 200, ok: true, data: { ok: true } } }));
   const p = await ctx.newPage();
@@ -237,7 +237,7 @@ for (const vp of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
 // ---------- Cloud browser: searches open in real Chrome, the screen reconnects after leaving ----------
 {
   const { ctx, p, errs } = await open({ width: 1280, height: 800 });
-  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: {}, google: {}, tools: { search: "wikipedia", browser: true } } }));
+  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, plan: "pro", apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: {}, google: {}, tools: { search: "wikipedia", browser: true } } }));
   const calls = [];
   let asleep = false;
   const tabsFor = (url) => [{ id: "T1", title: "Search", url, active: true, stream: "https://sb.test/stream?token=x&target=T1", input: "https://sb.test/input?token=x&target=T1" }];
@@ -599,7 +599,7 @@ for (const app of ["chat", "dev"]) {
 // ---------- Git workflow: branch, commit, pull request, failing CI fixed (phase 4) ----------
 {
   const { ctx, p, errs, bodies, script } = await open({ width: 1280, height: 800 });
-  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: { github: { configured: true, connected: true, account: "@octo" } }, google: {}, tools: { search: "wikipedia" } } }));
+  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, plan: "pro", apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: { github: { configured: true, connected: true, account: "@octo" } }, google: {}, tools: { search: "wikipedia" } } }));
   const gh = [];
   let checksGreen = false;
   await ctx.route("**/api/github/**", async (r) => {
@@ -642,7 +642,7 @@ for (const app of ["chat", "dev"]) {
 // ---------- Cloud terminal switch and sign-in links from the sandbox ----------
 {
   const { ctx, p, errs, script } = await open({ width: 1280, height: 800 });
-  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: {}, google: {}, tools: { search: "wikipedia", sandbox: true } } }));
+  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, plan: "pro", apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: {}, google: {}, tools: { search: "wikipedia", sandbox: true } } }));
   let waits = 0, release = false;
   const cmds = [];
   await ctx.route("**/api/sandbox", async (r) => {
@@ -671,7 +671,7 @@ for (const app of ["chat", "dev"]) {
 // ---------- Keep working when I leave: the task runs in the cloud sandbox and the page follows it ----------
 {
   const { ctx, p, errs, script } = await open({ width: 1280, height: 800 });
-  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: {}, google: {}, tools: { search: "wikipedia", sandbox: true } } }));
+  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, plan: "pro", apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: {}, google: {}, tools: { search: "wikipedia", sandbox: true } } }));
   const calls = [];
   let polls = 0;
   const final = { id: "r1", role: "assistant", mode: "build", step: 1, pending: false, content: '<fizz-file path="cloud.html">\n<h1>From the cloud</h1>\n</fizz-file>\n<fizz-run>echo handed-back</fizz-run>\nMade it in the cloud.', tools: [{ type: "run", attrs: {}, body: "echo handed-back", status: "queued" }] };
@@ -705,7 +705,7 @@ for (const app of ["chat", "dev"]) {
 // ---------- FIZZ chat: an answer written in the cloud ----------
 {
   const { ctx, p, errs } = await open({ width: 1280, height: 800 });
-  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: {}, google: {}, tools: { search: "wikipedia", sandbox: true } } }));
+  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, plan: "pro", apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: {}, google: {}, tools: { search: "wikipedia", sandbox: true } } }));
   let polls = 0, start = null;
   await ctx.route("**/api/sandbox", (r) => {
     const b = r.request().postDataJSON();
@@ -742,7 +742,7 @@ for (const app of ["chat", "dev"]) {
 // ---------- Saved website logins: Settings, then Fizz Code signs in with one ----------
 {
   const { ctx, p, errs, script, bodies } = await open({ width: 1280, height: 800 });
-  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: {}, google: {}, tools: { search: "wikipedia", browser: true } } }));
+  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, plan: "pro", apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: {}, google: {}, tools: { search: "wikipedia", browser: true } } }));
   const sent = [];
   await ctx.route("**/api/browser", (r) => {
     const b = r.request().postDataJSON(); sent.push(b);
@@ -780,7 +780,7 @@ for (const app of ["chat", "dev"]) {
 // ---------- The browser in the background: hidden while it works, shown only when the user is needed ----------
 {
   const { ctx, p, errs, script } = await open({ width: 1280, height: 800 });
-  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: {}, google: {}, tools: { search: "wikipedia", browser: true } } }));
+  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, plan: "pro", apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: {}, google: {}, tools: { search: "wikipedia", browser: true } } }));
   await ctx.route("**/api/browser", (r) => {
     const b = r.request().postDataJSON();
     if (b.action === "warm" || b.action === "live") return r.fulfill({ json: { ready: true, pages: [] } });
@@ -824,7 +824,7 @@ for (const app of ["chat", "dev"]) {
 // ---------- A big repository that lives in the cloud sandbox (phase 2, part 2) ----------
 {
   const { ctx, p, errs, bodies, script } = await open({ width: 1280, height: 800 });
-  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: { github: { configured: true, connected: true } }, google: {}, tools: { search: "wikipedia", sandbox: true } } }));
+  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, plan: "pro", apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: { github: { configured: true, connected: true } }, google: {}, tools: { search: "wikipedia", sandbox: true } } }));
   const tree = [...Array(3000)].map((_, i) => ({ path: `pkg/m${i % 40}/f${i}.js`, size: 900 })).concat([{ path: "README.md", size: 40 }, { path: "src/auth/login.js", size: 120 }]);
   const looks = [];
   await ctx.route("**/api/github/**", (r) => { const a = new URL(r.request().url()).pathname.split("/").pop(); if (a === "repos") return r.fulfill({ json: { repos: [{ owner: "me", name: "huge", fullName: "me/huge", defaultBranch: "main" }] } }); if (a === "import") return r.fulfill({ json: { files: { "README.md": "# Huge" }, headSha: "abc", total: 3002, imported: 200, truncated: true } }); r.fulfill({ status: 404, json: {} }); });

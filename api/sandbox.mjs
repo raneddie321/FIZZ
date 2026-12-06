@@ -1,5 +1,7 @@
 import { env, error, getBigCookie, getCookie, json, readJson, sameOrigin, seal, unseal } from "../netlify/lib/util.mjs";
 import { requireUser } from "../netlify/lib/auth.mjs";
+import { clerkConfigured } from "../netlify/lib/clerk.mjs";
+import { canUseDevInBrowser, planOf } from "../netlify/lib/plans.mjs";
 import { quotaCounter, today } from "../netlify/lib/kv.mjs";
 import { Sandbox } from "@vercel/sandbox";
 import { agentPoll, agentResume, agentStart, agentStop, clone, cloneStatus, gitPush, look, run, sandboxEnabled, setSandboxModule, stop, wait } from "../netlify/lib/sandbox.mjs";
@@ -18,6 +20,8 @@ export async function POST(original) {
   if (!sameOrigin(req)) return error(403, "Not allowed.");
   const who = await requireUser(req);
   if (who.response) return who.response;
+  // Fizz DEV in the cloud is part of Pro and up; Free runs Fizz DEV on the user's own computer (desktop app / CLI).
+  if (clerkConfigured() && !canUseDevInBrowser(planOf(who.userId))) return error(402, "Fizz DEV in the cloud is part of Pro. On the Free plan, use the Fizz desktop app or CLI.", "plan");
   try {
     const body = await readJson(req, 4_500_000);
     const projectId = String(body.projectId || "").replace(/[^\w-]/g, "").slice(0, 64);

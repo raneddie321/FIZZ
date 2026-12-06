@@ -27,7 +27,7 @@ async function open(viewport, script) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: process.env.SHOT ? 2 : 1 });
   const errs = [], bodies = [];
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ status: 200, body: "" }));
-  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: { github: { configured: true, connected: false } }, google: {}, tools: { search: "wikipedia" } } }));
+  await ctx.route("**/api/status", (r) => r.fulfill({ json: { server: true, plan: "pro", apps: [], ai: { configured: true, model: "test-model", dailyLimit: 50 }, connections: { github: { configured: true, connected: false } }, google: {}, tools: { search: "wikipedia" } } }));
   await ctx.route("**/api/ai/chat", async (r) => {
     bodies.push(r.request().postDataJSON());
     const next = script.shift() ?? "<fizz-done>Nothing left.</fizz-done>";

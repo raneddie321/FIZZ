@@ -20,7 +20,7 @@ HEAD = """<!doctype html>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" />
 <link rel="stylesheet" href="assets/site.css?v=20261123-bidi" />
 <script>try{{var t=localStorage.getItem("fizz.theme");t=t?JSON.parse(t):"system";if(t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.classList.add("dark")}}catch(e){{}}</script>
-<script src="assets/core.js?v=20261203-vault" defer></script>
+<script src="assets/core.js?v=20261206-plans" defer></script>
 <script src="assets/raneddie-id.js?v=20261123-bidi" defer></script>
 <script src="assets/site.js?v=20261123-bidi" defer></script>
 </head>
@@ -283,7 +283,7 @@ RID_HEAD = """<!doctype html>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" />
 <link rel="stylesheet" href="assets/site.css" />
 <link rel="stylesheet" href="assets/rid.css" />
-<script src="assets/core.js?v=20261203-vault" defer></script>
+<script src="assets/core.js?v=20261206-plans" defer></script>
 <script src="assets/raneddie-id.js?v=20261123-bidi" defer></script>
 <script src="assets/rid-auth.js" defer></script>
 </head>

@@ -260,7 +260,9 @@
   function serverStatus(force) {
     if (!statusPromise || force) {
       // Signed in: send the RanEddie ID token so connections saved to the account count on this device too.
-      const token = auth.rid() && window.FIZZ?.rid?.token ? Promise.race([window.FIZZ.rid.token().catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]) : Promise.resolve(null);
+      // Only when RanEddie ID is already loaded: loading it needs this status first.
+      const session = auth.rid() && window.Clerk?.session;
+      const token = session ? Promise.race([session.getToken().catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]) : Promise.resolve(null);
       statusPromise = token.then((t) => fetch("/api/status", { credentials: "same-origin", cache: "no-store", headers: t ? { Authorization: `Bearer ${t}` } : {} }))
         .then((r) => (r.ok && (r.headers.get("content-type") || "").includes("json") ? r.json() : null))
         .catch(() => null)

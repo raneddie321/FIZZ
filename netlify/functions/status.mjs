@@ -5,7 +5,8 @@ import { env, getBigCookie, getCookie, json, secretConfigured, unseal } from "..
 import { PROVIDERS } from "../lib/providers.mjs";
 import { CONNECTORS, cookieFor } from "../lib/connectors.mjs";
 import { aiBackend } from "../lib/ai-chat-core.mjs";
-import { clerkConfigured, publishableKey } from "../lib/clerk.mjs";
+import { clerkConfigured, publishableKey, sessionUser } from "../lib/clerk.mjs";
+import { planOf } from "../lib/plans.mjs";
 import { searchProvider } from "../lib/web.mjs";
 import { kvConfigured } from "../lib/kv.mjs";
 
@@ -23,8 +24,11 @@ export default async (req) => {
     const saved = secret ? unseal(getCookie(req, cookieFor(id))) : null;
     return { id, name: c.name, desc: c.desc, help: c.help, how: c.how, connected: Boolean(saved), account: saved?.label ?? null };
   });
+  // The signed-in user's plan (Free / Pro / Supreme / Teams / Enterprise) decides what they can use.
+  const uid = req.headers.get("authorization") ? await sessionUser(req).catch(() => null) : null;
   return json({
     server: true,
+    plan: uid ? planOf(uid) : null,
     apps: secret ? apps : [],
     ai: { configured: Boolean(aiBackend(env)), model: aiBackend(env)?.model ?? null, dailyLimit: Number(env("FIZZ_DAILY_LIMIT") || 50) },
     connections,
