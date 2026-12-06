@@ -41,6 +41,8 @@ function memoryCommand([cmd, key, ...args]) {
     case "HDEL": { let n = 0; for (const f of args) n += hash(key).delete(String(f)) ? 1 : 0; return n; }
     case "DEL": { let n = 0; for (const k of [key, ...args]) n += memory.delete(k) ? 1 : 0; return n; }
     case "INCR": { const n = Number(memory.get(key) || 0) + 1; memory.set(key, String(n)); return n; }
+    case "INCRBY": { const n = Number(memory.get(key) || 0) + Number(args[0]); memory.set(key, String(n)); return n; }
+    case "HINCRBY": { const h = hash(key); const n = Number(h.get(String(args[0])) || 0) + Number(args[1]); h.set(String(args[0]), String(n)); return n; }
     case "EXPIRE": return 1;
     default: throw new Error(`Unsupported command ${cmd}`);
   }

@@ -115,7 +115,8 @@
       ? `<div class="m-working">${icon("globe")}<span>${m.working.map((w) => esc(w)).join(" · ")}</span></div>`
       : "";
     const actions = m.pending ? "" : `<div class="m-actions">${m.content ? `<button data-copy="${i}">Copy</button>` : ""}${isLast && !m.error ? `<button data-regen>Regenerate</button>` : ""}${m.content && /```/.test(m.content) && !m.pending ? `<button data-build="${i}" title="Open this in Fizz DEV">Build in Fizz DEV</button>` : ""}<span>${t} · ${modelName(m.model)}</span>${m.stopped ? "<span>· Stopped</span>" : ""}</div>`;
-    return `<div class="m-ai">${F.MARK(false)}<div class="content">${working}${body}${actions}</div></div>`;
+    const businesses = !m.pending && !m.error && F.bizCards ? F.bizCards.html(m) : "";
+    return `<div class="m-ai">${F.MARK(false)}<div class="content">${working}${body}${businesses}${actions}</div></div>`;
   }
 
   function renderThread() {
@@ -295,6 +296,11 @@
       c.updated = Date.now();
       save();
       renderAll();
+    }
+    // Fizz for Business: approved businesses that do what was asked about, under the answer.
+    if (!reply.error && !reply.stopped && reply.content && F.bizCards) {
+      const asked = [...c.messages].reverse().find((m) => m.role === "user")?.content || "";
+      F.bizCards.find(asked).then((list) => { if (list.length) { reply.businesses = list; save(); renderAll(); } });
     }
   }
 

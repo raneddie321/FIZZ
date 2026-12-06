@@ -21,7 +21,7 @@ export async function POST(original) {
   const who = await requireUser(req);
   if (who.response) return who.response;
   // Fizz DEV in the cloud is part of Pro and up; Free runs Fizz DEV on the user's own computer (desktop app / CLI).
-  if (clerkConfigured() && !canUseDevInBrowser(planOf(who.userId))) return error(402, "Fizz DEV in the cloud is part of Pro. On the Free plan, use the Fizz desktop app or CLI.", "plan");
+  if (clerkConfigured() && !canUseDevInBrowser(await planOf(who.userId))) return error(402, "Fizz DEV in the cloud is part of Pro. On the Free plan, use the Fizz desktop app or CLI.", "plan");
   try {
     const body = await readJson(req, 4_500_000);
     const projectId = String(body.projectId || "").replace(/[^\w-]/g, "").slice(0, 64);

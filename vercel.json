@@ -78,6 +78,18 @@
       "dest": "/api/data.mjs"
     },
     {
+      "src": "/api/billing",
+      "dest": "/api/account.mjs?fn=billing"
+    },
+    {
+      "src": "/api/business",
+      "dest": "/api/account.mjs?fn=business"
+    },
+    {
+      "src": "/api/stripe-webhook",
+      "dest": "/api/account.mjs?fn=stripe-webhook"
+    },
+    {
       "src": "/api/app-ticket",
       "dest": "/api/account.mjs?fn=app-ticket"
     },

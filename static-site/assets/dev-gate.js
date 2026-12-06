@@ -55,7 +55,7 @@
           <p>Here in the browser, in the cloud and on every device.</p>
           <ul><li>Fizz DEV in the browser, the app and the cloud sandbox</li><li>Tasks keep running when you close the page</li><li>Every Fizz model, plus the top models from each lab</li><li>Bring your own key, or top up credits when your allowance runs out</li></ul>
           <span class="sp2"></span>
-          <a class="go main" href="pricing.html#pro" data-upgrade>Upgrade to Pro</a>
+          <a class="go main" href="pricing.html" data-checkout="pro">Upgrade to Pro</a>
         </div>
         <div class="card">
           <span class="tag">Free</span>

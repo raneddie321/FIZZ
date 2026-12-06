@@ -7,6 +7,7 @@ import { CONNECTORS, cookieFor } from "../lib/connectors.mjs";
 import { aiBackend } from "../lib/ai-chat-core.mjs";
 import { clerkConfigured, publishableKey, sessionUser } from "../lib/clerk.mjs";
 import { planOf } from "../lib/plans.mjs";
+import { billingConfigured, credits } from "../lib/billing.mjs";
 import { searchProvider } from "../lib/web.mjs";
 import { kvConfigured } from "../lib/kv.mjs";
 
@@ -28,7 +29,9 @@ export default async (req) => {
   const uid = req.headers.get("authorization") ? await sessionUser(req).catch(() => null) : null;
   return json({
     server: true,
-    plan: uid ? planOf(uid) : null,
+    plan: uid ? await planOf(uid) : null,
+    credits: uid && kvConfigured() ? await credits(uid).catch(() => 0) : null,
+    billing: { enabled: billingConfigured() },
     apps: secret ? apps : [],
     ai: { configured: Boolean(aiBackend(env)), model: aiBackend(env)?.model ?? null, dailyLimit: Number(env("FIZZ_DAILY_LIMIT") || 50) },
     connections,
