@@ -8,6 +8,7 @@ import { aiBackend } from "../lib/ai-chat-core.mjs";
 import { clerkConfigured, publishableKey, sessionUser } from "../lib/clerk.mjs";
 import { planOf } from "../lib/plans.mjs";
 import { billingConfigured, credits } from "../lib/billing.mjs";
+import { paypalConfigured } from "../lib/paypal.mjs";
 import { searchProvider } from "../lib/web.mjs";
 import { kvConfigured } from "../lib/kv.mjs";
 
@@ -31,7 +32,7 @@ export default async (req) => {
     server: true,
     plan: uid ? await planOf(uid) : null,
     credits: uid && kvConfigured() ? await credits(uid).catch(() => 0) : null,
-    billing: { enabled: billingConfigured() },
+    billing: { enabled: billingConfigured() || paypalConfigured(), provider: paypalConfigured() ? "paypal" : billingConfigured() ? "stripe" : null },
     apps: secret ? apps : [],
     ai: { configured: Boolean(aiBackend(env)), model: aiBackend(env)?.model ?? null, dailyLimit: Number(env("FIZZ_DAILY_LIMIT") || 50) },
     connections,

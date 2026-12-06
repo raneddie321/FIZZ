@@ -64,6 +64,7 @@
       state.admin ? `<h2 class="h3" style="margin:12px 0 0">Waiting for review (${state.pending.length})</h2>${state.pending.map(review).join("") || '<p class="muted">Nothing to review.</p>'}` : "",
     ].join("");
   }
+  F.business = { reload: () => load() };
   async function load() {
     try {
       const r = await api("mine");

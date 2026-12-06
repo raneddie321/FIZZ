@@ -1,8 +1,9 @@
 import { error, json, readJson, sameOrigin } from "../lib/util.mjs";
 import { requireUser } from "../lib/auth.mjs";
 import { clerkConfigured, sessionUser } from "../lib/clerk.mjs";
-import { kvConfigured } from "../lib/kv.mjs";
+import { kvConfigured, redis } from "../lib/kv.mjs";
 import { applyEvent, billingConfigured, checkout, credits, portal, prices, verifyWebhook } from "../lib/billing.mjs";
+import * as paypal from "../lib/paypal.mjs";
 import * as biz from "../lib/business.mjs";
 import { PAID, isAdmin, planOf } from "../lib/plans.mjs";
 
@@ -20,19 +21,54 @@ export async function stripeWebhook(req) {
   catch (e) { console.error("[stripe webhook]", e); return error(500, "Couldn't apply the event."); } // Stripe tries again
 }
 
+// PayPal tells Fizz what happened. Genuine deliveries only (PayPal checks its own signature for us).
+export async function paypalWebhook(req) {
+  if (req.method !== "POST") return error(405, "Use POST.");
+  if (!paypal.paypalConfigured()) return error(503, "PayPal isn't set up on Fizz yet.", "not_configured");
+  let evt;
+  try { evt = JSON.parse(await req.text()); } catch { return error(400, "Bad JSON."); }
+  try { if (!(await paypal.verifyWebhook(req.headers, evt))) return error(400, "Bad signature.", "signature"); }
+  catch (e) { console.error("[paypal webhook] verify", e); return error(502, "Couldn't check the event."); }
+  try { return json(await paypal.applyEvent(evt, { setPromotion: biz.setPromotion })); }
+  catch (e) { console.error("[paypal webhook]", e); return error(500, "Couldn't apply the event."); } // PayPal tries again
+}
+
+// PayPal first when it's set up; Stripe otherwise (both can be configured; Stripe stays for later).
+const usePaypal = () => paypal.paypalConfigured();
+const anyConfigured = () => paypal.paypalConfigured() || billingConfigured();
+const backFor = (product) => (product === "business" ? "/business.html" : product.startsWith("credits") ? "/pricing.html" : "/chat.html");
+function paypalPrices() {
+  return Object.fromEntries(Object.entries(paypal.CATALOG).map(([id, c]) => [id, { amount: Number(paypal.amountOf(id)), currency: "USD", interval: c.kind === "subscription" ? "month" : null, ...(c.credits ? { credits: c.credits } : {}) }]));
+}
+
 export async function billing(req) {
-  if (!kvConfigured()) return error(503, "Payments need Fizz's storage (Upstash Redis) to be turned on.", "not_configured");
   const url = new URL(req.url);
   const action = url.searchParams.get("action") || "";
+  if (action !== "prices" && !kvConfigured()) return error(503, "Payments need Fizz's storage (Upstash Redis) to be turned on.", "not_configured");
   try {
-    if (action === "prices") return json({ enabled: billingConfigured(), prices: await prices() });
+    if (action === "prices") return json({ enabled: anyConfigured(), provider: usePaypal() ? "paypal" : billingConfigured() ? "stripe" : null, prices: usePaypal() ? paypalPrices() : await prices() });
     if (!req.headers.get("authorization") && !sameOrigin(req)) return error(403, "Not allowed.");
     const who = await requireUser(req);
     if (who.response) return who.response;
     const origin = url.origin;
-    if (action === "me") return json({ plan: await planOf(who.userId), credits: await credits(who.userId), enabled: billingConfigured() });
+    if (action === "me") return json({ plan: await planOf(who.userId), credits: await credits(who.userId), enabled: anyConfigured() });
     if (req.method !== "POST") return error(405, "Use POST.");
     const body = await readJson(req, 10_000);
+    if (action === "checkout" && usePaypal()) {
+      const product = String(body.product || ""), businessId = String(body.businessId || "");
+      if (product === "business" && !/^[\w-]{4,40}$/.test(businessId)) return error(400, "Choose the business to promote.");
+      return json(await paypal.checkout(who.userId, product, { origin, back: backFor(product), businessId }));
+    }
+    if (action === "paypal-return") {
+      if (!usePaypal()) return error(503, "PayPal isn't set up on Fizz yet.", "not_configured");
+      const r = await paypal.confirmReturn(who.userId, { token: String(body.token || ""), subscriptionId: String(body.subscriptionId || "") }, { setPromotion: biz.setPromotion });
+      return json({ ...r, plan: await planOf(who.userId), credits: await credits(who.userId) });
+    }
+    if (action === "portal" && usePaypal()) {
+      const [raw] = await redis([["GET", `fizz:u:${who.userId}:plan`]]);
+      let provider = ""; try { provider = JSON.parse(raw || "{}").provider || ""; } catch {}
+      if (!raw || provider === "paypal" || !billingConfigured()) return json({ url: paypal.manageUrl() });
+    }
     if (action === "checkout") return json(await checkout(who.userId, String(body.product || ""), { origin, email: String(body.email || "").slice(0, 200), businessId: String(body.businessId || "") }));
     if (action === "portal") return json(await portal(who.userId, { origin }));
     return error(400, "Unknown action.");

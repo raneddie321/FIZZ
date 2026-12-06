@@ -1,4 +1,4 @@
-/* Fizz payments in the browser: Stripe Checkout for plans, credits and business promotion, and the billing portal.
+/* Fizz payments in the browser: PayPal (or Stripe Checkout) for plans, credits and business promotion, and the billing portal.
    Any element with data-checkout="pro|supreme|credits_10|credits_25|credits_50" (and data-business="id" for a
    promotion) starts a purchase; data-portal opens "Manage subscription". What's bought is saved on the RanEddie ID
    account, so it's there in every Fizz app. */
@@ -39,7 +39,7 @@
     catch (err) { say(err.status === 503 ? "Payments are coming soon." : err.message); el.textContent = label; }
     finally { delete el.dataset.busy; }
   });
-  /** Fills [data-price="pro"] etc. with prices from Stripe. */
+  /** Fills [data-price="pro"] etc. with Fizz's prices. */
   async function showPrices() {
     const els = document.querySelectorAll("[data-price]");
     if (!els.length) return;
@@ -55,9 +55,23 @@
     } catch {}
   }
   F.billing = { checkout, portal, me: () => call("me"), showPrices };
+  /** Back from PayPal: confirm the payment on the account, then tidy the address bar. */
+  async function paypalReturn(q) {
+    const product = q.get("product") || "";
+    const clean = () => history.replaceState(null, "", location.pathname);
+    try {
+      for (let i = 0; i < 100 && !F.rid; i++) await new Promise((r) => setTimeout(r, 50)); // RanEddie ID loads after this file
+      const r = await call("paypal-return", { product, token: q.get("token") || "", subscriptionId: q.get("subscription_id") || "" });
+      clean();
+      if (r.pending) return say("PayPal is still processing your payment. It will appear on your account soon.");
+      say(product.startsWith("credits") ? "Thanks! Your credits were added to your account." : product === "business" ? "Thanks! Your business is now promoted." : "Thanks! Your plan is active on every Fizz app.");
+      if (product === "business" && F.business?.reload) F.business.reload();
+    } catch (err) { clean(); say(err.message || "We couldn't confirm the payment. If you were charged, it will appear on your account soon."); }
+  }
   const ready = () => {
     showPrices();
     const q = new URLSearchParams(location.search);
+    if (q.get("paypal")) return paypalReturn(q);
     if (q.get("paid")) say(q.get("paid").startsWith("credits") ? "Thanks! Your credits were added to your account." : "Thanks! Your plan is active on every Fizz app.");
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready); else ready();

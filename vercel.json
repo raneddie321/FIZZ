@@ -86,6 +86,10 @@
       "dest": "/api/account.mjs?fn=business"
     },
     {
+      "src": "/api/paypal-webhook",
+      "dest": "/api/account.mjs?fn=paypal-webhook"
+    },
+    {
       "src": "/api/stripe-webhook",
       "dest": "/api/account.mjs?fn=stripe-webhook"
     },

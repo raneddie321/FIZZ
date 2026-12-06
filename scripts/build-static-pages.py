@@ -202,15 +202,15 @@ page("pricing.html", "Pricing · Fizz", "Fizz plans: Free, Pro, Supreme, Teams a
 <section class="section center" style="padding-top:0"><h2 class="h3">Credits</h2><p class="lead">For Fizz DEV in the desktop app and CLI, or when your plan's allowance runs out. Each message uses credits by model — lighter models use fewer. Credits last 12 months.</p>
 <div class="credit-packs">{"".join(f'<div class="plan"><h3>{label}</h3><div class="price soon" data-price="{pid}">Price coming soon</div><a class="btn btn-outline btn-block" href="#" data-checkout="{pid}">Buy</a></div>' for pid, label in credit_packs)}</div></section>
 <section class="section center" style="padding-top:0"><h2 class="h3">Fizz for Business</h2><p class="lead">Add your business, and Fizz suggests it when people ask about what you do. Promote it to show first (marked Sponsored).</p><a class="btn btn-lg" href="business.html">Add your business</a></section>
-<script src="assets/billing.js?v=20261206-biz" defer></script>
+<script src="assets/billing.js?v=20261206-pp" defer></script>
 """)
 
 # ---------------- Fizz for Business ----------------
 page("business.html", "Fizz for Business", "Add your business to Fizz: when people ask about what you do, Fizz suggests you.", """
 <section class="section" style="padding-bottom:0"><div class="biz-hero"><img src="assets/mark-fizz.png" alt="" width="56" height="56" /><div><p class="eyebrow">Fizz for Business</p><h1 class="h2">Be the answer when people ask</h1><p class="lead">Add your business once. When someone asks Fizz about what you do, Fizz suggests you under its answer — with your website or phone. Fizz's own answers are never for sale, and you never see what people wrote: only how many saw and opened your card.</p></div></div></section>
 <section class="section" style="padding-top:12px"><div id="biz-app" class="biz-app"><p class="muted">Loading…</p></div></section>
-<script src="assets/billing.js?v=20261206-biz" defer></script>
-<script src="assets/business.js?v=20261206-biz" defer></script>
+<script src="assets/billing.js?v=20261206-pp" defer></script>
+<script src="assets/business.js?v=20261206-pp" defer></script>
 """)
 
 page("get-app.html", "Get the Fizz app", "Fizz on your phone: the Fizz app for iPhone and Android.", f"""
