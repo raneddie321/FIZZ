@@ -18,9 +18,9 @@ HEAD = """<!doctype html>
 {extra}<link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" />
-<link rel="stylesheet" href="assets/site.css?v=20261206-biz" />
+<link rel="stylesheet" href="assets/site.css?v=20261207-plan" />
 <script>try{{var t=localStorage.getItem("fizz.theme");t=t?JSON.parse(t):"system";if(t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.classList.add("dark")}}catch(e){{}}</script>
-<script src="assets/core.js?v=20261206-plans" defer></script>
+<script src="assets/core.js?v=20261207-plan" defer></script>
 <script src="assets/raneddie-id.js?v=20261123-bidi" defer></script>
 <script src="assets/site.js?v=20261206-legal" defer></script>
 </head>
@@ -181,12 +181,12 @@ page("fizz-dev.html", "Fizz DEV — AI development workspace", "Describe it. Fiz
 # ---------------- pricing ----------------
 # Prices come from Stripe at runtime (assets/billing.js fills [data-price]); buying is data-checkout.
 plans = [
-    ("Free", "Fizz chat, free everywhere.", '<div class="price">Free</div>', '<a class="btn btn-block" href="signin.html?mode=signup&amp;redirect_url=%2Fchat.html">Get started</a>',
+    ("Free", "Fizz chat, free everywhere.", '<div class="price">Free</div>', '<a class="btn btn-block" href="signin.html?mode=signup&amp;redirect_url=%2Fchat.html" data-plan-btn="free">Get started</a>',
      ["Fizz chat in the browser and the app", "Fizz's own models (Fizz and Fizz Lite)", "Fizz DEV in the desktop app and CLI, with credits or your own key"], False),
-    ("Pro", "Fizz DEV everywhere.", '<div class="price soon" data-price="pro">Price coming soon</div>', '<a class="btn btn-block" href="#" data-checkout="pro">Upgrade to Pro</a>',
-     ["Everything in Free", "Fizz DEV in the browser, the app and the cloud", "Every Fizz model + the top models from each lab", "Bring your own key · top up when your allowance runs out", "No sponsored results"], True),
-    ("Supreme", "For heavy daily work.", '<div class="price soon" data-price="supreme">Price coming soon</div>', '<a class="btn btn-outline btn-block" href="#" data-checkout="supreme">Get Supreme</a>',
-     ["Everything in Pro", "Much more usage", "First access to new models and tools"], False),
+    ("Pro", "Fizz DEV everywhere.", '<div class="price soon" data-price="pro">Price coming soon</div>', '<a class="btn btn-block" href="#" data-checkout="pro" data-plan-btn="pro">Upgrade to Pro</a>',
+     ["Everything in Free", "Fizz DEV in the browser, the app and the cloud", "Every Fizz model + the top models from each lab", "10× Free's daily messages", "Bring your own key · top up when your allowance runs out", "No sponsored results"], True),
+    ("Supreme", "For heavy daily work.", '<div class="price soon" data-price="supreme">Price coming soon</div>', '<a class="btn btn-outline btn-block" href="#" data-checkout="supreme" data-plan-btn="supreme">Get Supreme</a>',
+     ["Everything in Pro", "4× Pro's daily messages", "First access to new models and tools"], False),
     ("Teams", "Shared workspace for teams.", '<div class="price soon">Per member</div>', '<a class="btn btn-outline btn-block" href="contact.html">Talk to us</a>',
      ["Everything in Pro for every member", "Shared projects", "One bill for the team"], False),
     ("Enterprise", "For organisations.", '<div class="price soon">Custom</div>', '<a class="btn btn-outline btn-block" href="contact.html">Contact sales</a>',
@@ -198,19 +198,19 @@ credit_packs = [("credits_10", "1,000 credits"), ("credits_25", "2,700 credits")
 page("pricing.html", "Pricing · Fizz", "Fizz plans: Free, Pro, Supreme, Teams and Enterprise.", f"""
 <section class="section center" style="padding-bottom:0"><p class="eyebrow">Pricing</p><h1 class="h2">Plans for every stage</h1><p class="lead">Fizz chat is free. Fizz DEV runs free on your own computer, and everywhere with Pro. One plan works in every Fizz app: the web, Android, and soon the desktop app and CLI.</p></section>
 <section class="section" style="padding-top:0"><div class="plans plans-5">{"".join(plan_html(*p) for p in plans)}</div>
-<p class="fine center"><a href="#" data-portal>Manage your subscription</a></p></section>
-<section class="section center" style="padding-top:0"><h2 class="h3">Credits</h2><p class="lead">For Fizz DEV in the desktop app and CLI, or when your plan's allowance runs out. Each message uses credits by model — lighter models use fewer. Credits last 12 months.</p>
+<p class="fine center"><a href="#" data-portal>Manage your plan, credits and purchases</a> · Daily Fizz AI messages: Free 50 · Pro 500 · Supreme 2,000, then credits.</p></section>
+<section class="section center" style="padding-top:0"><h2 class="h3">Credits</h2><p class="lead">For Fizz DEV in the desktop app and CLI, or when your plan's allowance runs out. Each extra message uses 2 credits. Credits don't expire while your account is open.</p>
 <div class="credit-packs">{"".join(f'<div class="plan"><h3>{label}</h3><div class="price soon" data-price="{pid}">Price coming soon</div><a class="btn btn-outline btn-block" href="#" data-checkout="{pid}">Buy</a></div>' for pid, label in credit_packs)}</div>
 <p class="muted center" style="margin-top:16px">Payments are handled securely by PayPal. Cancel any time. By buying you agree to the <a href="terms.html">Terms of Service</a> and <a href="refunds.html">Refund Policy</a>.</p></section>
 <section class="section center" style="padding-top:0"><h2 class="h3">Fizz for Business</h2><p class="lead">Add your business, and Fizz suggests it when people ask about what you do. Promote it to show first (marked Sponsored).</p><a class="btn btn-lg" href="business.html">Add your business</a></section>
-<script src="assets/billing.js?v=20261206-pp" defer></script>
+<script src="assets/billing.js?v=20261207-plan" defer></script>
 """)
 
 # ---------------- Fizz for Business ----------------
 page("business.html", "Fizz for Business", "Add your business to Fizz: when people ask about what you do, Fizz suggests you.", """
 <section class="section" style="padding-bottom:0"><div class="biz-hero"><img src="assets/mark-fizz.png" alt="" width="56" height="56" /><div><p class="eyebrow">Fizz for Business</p><h1 class="h2">Be the answer when people ask</h1><p class="lead">Add your business once. When someone asks Fizz about what you do, Fizz suggests you under its answer — with your website or phone. Fizz's own answers are never for sale, and you never see what people wrote: only how many saw and opened your card.</p></div></div></section>
 <section class="section" style="padding-top:12px"><div id="biz-app" class="biz-app"><p class="muted">Loading…</p></div></section>
-<script src="assets/billing.js?v=20261206-pp" defer></script>
+<script src="assets/billing.js?v=20261207-plan" defer></script>
 <script src="assets/business.js?v=20261206-pp" defer></script>
 """)
 
@@ -324,7 +324,7 @@ RID_HEAD = """<!doctype html>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" />
 <link rel="stylesheet" href="assets/site.css" />
 <link rel="stylesheet" href="assets/rid.css" />
-<script src="assets/core.js?v=20261206-plans" defer></script>
+<script src="assets/core.js?v=20261207-plan" defer></script>
 <script src="assets/raneddie-id.js?v=20261123-bidi" defer></script>
 <script src="assets/rid-auth.js" defer></script>
 </head>

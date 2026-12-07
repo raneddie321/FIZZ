@@ -2,10 +2,10 @@ import { error, json, readJson, sameOrigin } from "../lib/util.mjs";
 import { requireUser } from "../lib/auth.mjs";
 import { clerkConfigured, sessionUser } from "../lib/clerk.mjs";
 import { kvConfigured, redis } from "../lib/kv.mjs";
-import { applyEvent, billingConfigured, checkout, credits, portal, prices, verifyWebhook } from "../lib/billing.mjs";
+import { applyEvent, billingConfigured, checkout, credits, planRecord, portal, prices, usedToday, verifyWebhook } from "../lib/billing.mjs";
 import * as paypal from "../lib/paypal.mjs";
 import * as biz from "../lib/business.mjs";
-import { PAID, isAdmin, planOf } from "../lib/plans.mjs";
+import { PAID, PLAN_NAMES, creditsPerMessage, dailyLimit, isAdmin, namedPlan, planOf } from "../lib/plans.mjs";
 
 // Payments (/api/billing, /api/stripe-webhook) and Fizz for Business (/api/business). One function on Vercel
 // (api/account.mjs ?fn=…): the Hobby plan allows 12.
@@ -41,6 +41,27 @@ function paypalPrices() {
   return Object.fromEntries(Object.entries(paypal.CATALOG).map(([id, c]) => [id, { amount: Number(paypal.amountOf(id)), currency: "USD", interval: c.kind === "subscription" ? "month" : null, ...(c.credits ? { credits: c.credits } : {}) }]));
 }
 
+/** Everything Settings → Plan shows: plan, renewal, today's usage, credits, purchases and promotions. */
+async function accountSummary(uid) {
+  const plan = await planOf(uid);
+  const rec = await planRecord(uid);
+  const named = namedPlan(uid);
+  const [left, used, history, promos, mine] = await Promise.all([credits(uid), usedToday(uid), paypal.history(uid).catch(() => []), paypal.promotions(uid).catch(() => ({})), biz.mine(uid).catch(() => [])]);
+  const names = Object.fromEntries(mine.map((b) => [b.id, b.name]));
+  return {
+    enabled: anyConfigured(), provider: usePaypal() ? "paypal" : billingConfigured() ? "stripe" : null,
+    plan, planName: PLAN_NAMES[plan] || plan,
+    subscription: rec && !named ? { status: rec.status || "ACTIVE", provider: rec.provider || "stripe", until: rec.until, renews: rec.status === "CANCELLED" ? null : rec.renews || null, amount: rec.amount || null, since: rec.started || null } : null,
+    granted: Boolean(named),
+    usage: { used: Math.min(used, dailyLimit(plan)), limit: dailyLimit(plan), resets: "00:00 UTC" },
+    credits: left, creditsPerMessage: creditsPerMessage(),
+    history,
+    promotions: Object.entries(promos).map(([id, p]) => ({ businessId: id, name: names[id] || "Your business", ...p })).filter((p) => p.until > Date.now() || p.status === "ACTIVE"),
+    manageUrl: usePaypal() ? paypal.manageUrl() : null,
+    prices: usePaypal() ? paypalPrices() : await prices().catch(() => null),
+  };
+}
+
 export async function billing(req) {
   const url = new URL(req.url);
   const action = url.searchParams.get("action") || "";
@@ -51,7 +72,13 @@ export async function billing(req) {
     const who = await requireUser(req);
     if (who.response) return who.response;
     const origin = url.origin;
-    if (action === "me") return json({ plan: await planOf(who.userId), credits: await credits(who.userId), enabled: anyConfigured() });
+    if (action === "me") return json(await accountSummary(who.userId));
+    if (action === "cancel" && req.method === "POST") {
+      if (!usePaypal()) return error(503, "PayPal isn't set up on Fizz yet.", "not_configured");
+      const body = await readJson(req, 5_000);
+      await paypal.cancel(who.userId, { businessId: String(body.businessId || "") }, { setPromotion: biz.setPromotion });
+      return json(await accountSummary(who.userId));
+    }
     if (req.method !== "POST") return error(405, "Use POST.");
     const body = await readJson(req, 10_000);
     if (action === "checkout" && usePaypal()) {

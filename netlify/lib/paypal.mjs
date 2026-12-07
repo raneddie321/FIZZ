@@ -85,6 +85,11 @@ const approveLink = (o) => (o.links || []).find((l) => l.rel === "approve" || l.
 export async function checkout(uid, product, { origin, back, businessId = "" }) {
   const c = CATALOG[product];
   if (!c) throw fail(400, "This product isn't for sale.", "no_price");
+  if (c.plan) {
+    const [raw] = await redis([["GET", K(uid, "plan")]]);
+    let cur = null; try { cur = raw ? JSON.parse(raw) : null; } catch {}
+    if (cur && cur.until > Date.now() && cur.plan === c.plan && cur.status !== "CANCELLED") throw fail(409, `You already have ${c.name}.`, "already");
+  }
   const ret = `${origin}${back}?paypal=1&product=${encodeURIComponent(product)}`;
   const cancel = `${origin}${back}?canceled=1`;
   const custom = packId(uid, product, businessId);
@@ -113,6 +118,19 @@ export const manageUrl = () => (live() ? "https://www.paypal.com/myaccount/autop
 // ---------- applying what PayPal says (shared by the return page and the webhook) ----------
 async function once(key) { const [ok] = await redis([["SET", key, "1", "NX", "EX", "31536000"]]); return Boolean(ok); }
 
+/** The account's purchase history (newest first, last 40): shown in Settings → Plan. Each `ref` is recorded once. */
+export async function record(uid, entry) {
+  if (!(await once(`fizz:paypal:hist:${entry.ref}`))) return;
+  const [raw] = await redis([["GET", K(uid, "purchases")]]);
+  let list = []; try { list = raw ? JSON.parse(raw) : []; } catch {}
+  list.unshift({ at: Date.now(), ...entry });
+  await redis([["SET", K(uid, "purchases"), JSON.stringify(list.slice(0, 40))]]);
+}
+export async function history(uid) {
+  const [raw] = await redis([["GET", K(uid, "purchases")]]);
+  try { return raw ? JSON.parse(raw) : []; } catch { return []; }
+}
+
 /** A completed capture of a credits order → credits, once per capture. */
 export async function applyCapture(cap) {
   const who = parseId(cap?.custom_id);
@@ -121,6 +139,7 @@ export async function applyCapture(cap) {
   if (!c.credits) return { ignored: true };
   if (!(await once(`fizz:paypal:cap:${cap.id}`))) return { duplicate: true, uid: who.uid };
   await redis([["INCRBY", K(who.uid, "credits"), String(c.credits)]]);
+  await record(who.uid, { kind: "credits", product: who.product, name: c.name, amount: Number(cap.amount?.value) || Number(amountOf(who.product)), currency: cap.amount?.currency_code || "USD", ref: `cap:${cap.id}` });
   return { ok: true, uid: who.uid, credits: c.credits };
 }
 /** A refunded or reversed credits capture takes the credits back (never below zero), once. */
@@ -130,10 +149,12 @@ export async function applyRefund(cap) {
   if (!(await once(`fizz:paypal:refund:${cap.id}`))) return { duplicate: true };
   const [left] = await redis([["INCRBY", K(who.uid, "credits"), String(-CATALOG[who.product].credits)]]);
   if (Number(left) < 0) await redis([["SET", K(who.uid, "credits"), "0"]]);
+  await record(who.uid, { kind: "refund", product: who.product, name: `Refund: ${CATALOG[who.product].name}`, ref: `refund:${cap.id}` });
   return { ok: true };
 }
 
-/** The subscription as PayPal has it now → plan / promotion on the account. */
+/** The subscription as PayPal has it now → plan / promotion on the account. A newer plan replaces an older one
+ * (and the older PayPal subscription is cancelled, so nobody pays twice); events about an old one never undo it. */
 export async function applySubscription(sub, { setPromotion } = {}) {
   const who = parseId(sub?.custom_id);
   if (!who) return { ignored: true };
@@ -142,16 +163,58 @@ export async function applySubscription(sub, { setPromotion } = {}) {
   const [raw] = await redis([["GET", K(who.uid, "plan")]]);
   let cur = null; try { cur = raw ? JSON.parse(raw) : null; } catch {}
   const next = Date.parse(sub.billing_info?.next_billing_time || "") || 0;
+  const started = Date.parse(sub.start_time || sub.create_time || "") || Date.now();
+  const status = String(sub.status || "");
   let until;
-  if (sub.status === "ACTIVE") until = Math.max(next || Date.now() + 31 * 86_400_000, Date.now()) + 3 * 86_400_000; // 3 days' grace
-  else if (sub.status === "CANCELLED" || sub.status === "SUSPENDED") until = c.plan ? (cur?.sub === sub.id ? cur.until : 0) : next || 0; // keep what was paid for
+  if (status === "ACTIVE") until = Math.max(next || Date.now() + 31 * 86_400_000, Date.now()) + 3 * 86_400_000; // 3 days' grace
+  else if (status === "CANCELLED" || status === "SUSPENDED") until = c.plan ? (cur?.sub === sub.id ? cur.until : 0) : (next || Date.now()); // keep what was paid for
   else until = 0; // EXPIRED, APPROVAL_PENDING, …
   if (c.plan) {
-    if (until > Date.now()) await redis([["SET", K(who.uid, "plan"), JSON.stringify({ plan: c.plan, until, sub: sub.id, provider: "paypal" })]]);
-    else if (cur?.sub === sub.id) await redis([["DEL", K(who.uid, "plan")]]);
+    const curLive = cur && cur.until > Date.now();
+    const mine = !cur || cur.sub === sub.id || !curLive || (status === "ACTIVE" && started >= (cur.started || 0));
+    if (mine) {
+      if (status === "ACTIVE" && curLive && cur.sub && cur.sub !== sub.id && cur.provider === "paypal" && cur.status !== "CANCELLED") {
+        await cancelAtPaypal(cur.sub, "Changed to another Fizz plan").catch((e) => console.error("[paypal] cancel old plan", e.message));
+      }
+      if (until > Date.now()) await redis([["SET", K(who.uid, "plan"), JSON.stringify({ plan: c.plan, until, sub: sub.id, provider: "paypal", status: status === "ACTIVE" ? "ACTIVE" : status, started, renews: status === "ACTIVE" ? next || null : null, amount: Number(sub.billing_info?.last_payment?.amount?.value) || Number(amountOf(who.product)) })]]);
+      else if (cur?.sub === sub.id) await redis([["DEL", K(who.uid, "plan")]]);
+    }
   }
-  if (c.business && who.businessId && setPromotion) await setPromotion(who.businessId, who.uid, until);
-  return { ok: true, uid: who.uid, status: sub.status, plan: c.plan || null };
+  if (c.business && who.businessId) {
+    if (setPromotion) await setPromotion(who.businessId, who.uid, until);
+    await redis([["HSET", K(who.uid, "promos"), who.businessId, JSON.stringify({ sub: sub.id, status, until, renews: status === "ACTIVE" ? next || null : null })]]);
+  }
+  if (status === "ACTIVE") await record(who.uid, { kind: "subscription", product: who.product, name: c.name, amount: Number(amountOf(who.product)), currency: "USD", ref: `sub:${sub.id}` });
+  if (status === "CANCELLED") await record(who.uid, { kind: "cancel", product: who.product, name: `${c.name} cancelled`, ref: `cancel:${sub.id}` });
+  return { ok: true, uid: who.uid, status, plan: c.plan || null };
+}
+
+async function cancelAtPaypal(subId, reason) {
+  try { await pp(`/v1/billing/subscriptions/${subId}/cancel`, { reason: String(reason).slice(0, 120) }); }
+  catch (e) { if (e.paypal !== "UNPROCESSABLE_ENTITY" && e.httpStatus !== 422) throw e; } // already cancelled
+}
+/** The buyer cancels from Fizz's settings: PayPal stops renewing; the plan stays until the paid period ends. */
+export async function cancel(uid, { businessId = "" } = {}, opts = {}) {
+  let subId = "";
+  if (businessId) {
+    const [raw] = await redis([["HGET", K(uid, "promos"), businessId]]);
+    try { subId = JSON.parse(raw || "{}").sub || ""; } catch {}
+  } else {
+    const [raw] = await redis([["GET", K(uid, "plan")]]);
+    try { const p = JSON.parse(raw || "{}"); if (p.provider === "paypal") subId = p.sub || ""; } catch {}
+  }
+  if (!subId) throw fail(404, "There's no PayPal subscription to cancel.", "no_subscription");
+  await cancelAtPaypal(subId, "Cancelled from Fizz settings");
+  const sub = await pp(`/v1/billing/subscriptions/${subId}`);
+  if (parseId(sub.custom_id)?.uid !== uid) throw fail(403, "This subscription belongs to another account.");
+  return applySubscription(sub, opts);
+}
+/** The account's promotions (business id → { sub, status, until, renews }). */
+export async function promotions(uid) {
+  const [flat] = await redis([["HGETALL", K(uid, "promos")]]);
+  const out = {};
+  for (let i = 0; flat && i < flat.length; i += 2) { try { out[flat[i]] = JSON.parse(flat[i + 1]); } catch {} }
+  return out;
 }
 
 /** The buyer is back from PayPal: capture the order / read the subscription, for the buyer only. */

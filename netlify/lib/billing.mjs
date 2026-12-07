@@ -33,6 +33,22 @@ export async function subscriptionPlan(uid) {
   const [raw] = await redis([["GET", K(uid, "plan")]]);
   try { const p = raw ? JSON.parse(raw) : null; return p && p.until > Date.now() ? p : null; } catch { return null; }
 }
+/** Takes `n` credits if the account has them (never below zero) → true, else false. */
+export async function spendCredits(uid, n) {
+  const [left] = await redis([["INCRBY", K(uid, "credits"), String(-n)]]);
+  if (Number(left) >= 0) return true;
+  await redis([["INCRBY", K(uid, "credits"), String(n)]]);
+  return false;
+}
+/** Fizz AI messages this account sent today (UTC). */
+export async function usedToday(uid) {
+  const [n] = await redis([["GET", `fizz-quota:${new Date().toISOString().slice(0, 10)}/acct/${uid}`]]);
+  return Number(n) || 0;
+}
+export async function planRecord(uid) {
+  const [raw] = await redis([["GET", K(uid, "plan")]]);
+  try { const p = raw ? JSON.parse(raw) : null; return p && p.until > Date.now() ? p : null; } catch { return null; }
+}
 export async function credits(uid) { const [n] = await redis([["GET", K(uid, "credits")]]); return Number(n) || 0; }
 async function billingRecord(uid) { const [raw] = await redis([["GET", K(uid, "billing")]]); try { return raw ? JSON.parse(raw) : {}; } catch { return {}; } }
 

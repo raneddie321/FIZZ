@@ -421,6 +421,15 @@
   // ---------- settings ----------
   const settingsCtx = { user, data, save, onSaved: () => renderAll() };
   const openSettings = (tab) => F.settings.open(settingsCtx, tab);
+  // /chat.html#settings-plan (from the pricing page, or back from PayPal) opens Settings on that tab.
+  const fromHash = () => {
+    const m = /^#settings(?:-(\w+))?$/.exec(location.hash);
+    if (!m) return;
+    history.replaceState(null, "", location.pathname + location.search);
+    setTimeout(() => openSettings(m[1] || "general"), 200);
+  };
+  window.addEventListener("hashchange", fromHash);
+  fromHash();
   F.settings.handleRedirects(settingsCtx);
 
   // ---------- events ----------

@@ -27,3 +27,15 @@ export async function planOf(uid) {
 export const isAdmin = (uid) => String(env("FIZZ_ADMINS") || "").split(",").map((s) => s.trim()).filter(Boolean).includes(uid);
 /** Fizz DEV in the browser and the cloud sandbox: paid plans only. */
 export const canUseDevInBrowser = (plan) => PAID.has(plan);
+
+// ---------- how much each plan gets ----------
+// Fizz AI messages per day (UTC) on Fizz's own key; after that, each message uses credits. Vercel can override:
+// FIZZ_LIMIT_FREE, FIZZ_LIMIT_PRO, FIZZ_LIMIT_SUPREME, FIZZ_LIMIT_TEAMS, FIZZ_LIMIT_ENTERPRISE, FIZZ_CREDITS_PER_MESSAGE.
+const DEFAULT_LIMITS = { free: 50, pro: 500, supreme: 2000, teams: 1000, enterprise: 5000 };
+export function dailyLimit(plan) {
+  const p = PLANS.includes(plan) ? plan : "free";
+  const n = Number(env(`FIZZ_LIMIT_${p.toUpperCase()}`) || (p === "free" ? env("FIZZ_DAILY_LIMIT") : ""));
+  return n > 0 ? n : DEFAULT_LIMITS[p];
+}
+export const creditsPerMessage = () => Math.max(1, Number(env("FIZZ_CREDITS_PER_MESSAGE") || 2));
+export const PLAN_NAMES = { free: "Free", pro: "Pro", supreme: "Supreme", teams: "Teams", enterprise: "Enterprise" };

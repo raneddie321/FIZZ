@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" />
-<link rel="stylesheet" href="assets/site.css?v=20261206-biz" />
+<link rel="stylesheet" href="assets/site.css?v=20261207-plan" />
 <link rel="stylesheet" href="vendor/codemirror/codemirror.css" />
 <link rel="stylesheet" href="vendor/xterm/xterm.css" />
 <link rel="stylesheet" href="assets/dev.css?v=20261201-agent" />
@@ -37,7 +37,7 @@
 <script src="vendor/codemirror/addon/active-line.js"></script>
 <script src="vendor/xterm/xterm.js"></script>
 <script src="vendor/xterm/addon-fit.js"></script>
-<script src="assets/core.js?v=20261206-plans"></script>
+<script src="assets/core.js?v=20261207-plan"></script>
 <script src="assets/interactive.js?v=20261123-bidi"></script>
 <script src="assets/idb.js?v=20261123-bidi"></script>
 <script src="assets/agent-core.js?v=20261201-agent"></script>
@@ -45,7 +45,8 @@
 <script src="assets/site.js?v=20261206-legal"></script>
 <script src="assets/connections.js?v=20261203-vault"></script>
 <script src="assets/logins.js?v=20261123-bidi"></script>
-<script src="assets/settings.js?v=20261201-agent"></script>
+<script src="assets/settings.js?v=20261207-plan"></script>
+<script src="assets/plan-settings.js?v=20261207-plan"></script>
 <script src="assets/shell.js"></script>
 <script src="assets/terminal.js?v=20261123-bidi"></script>
 <script src="assets/blobs.js"></script>
@@ -66,7 +67,7 @@
 <script src="assets/sync-core.js?v=20261203-sync2"></script>
 <script src="assets/sync.js?v=20261206-slow"></script>
 <script src="assets/dev-gate.js?v=20261206-biz"></script>
-<script src="assets/billing.js?v=20261206-pp"></script>
+<script src="assets/billing.js?v=20261207-plan"></script>
 <script src="assets/biz-cards.js?v=20261206-biz"></script>
 <script src="assets/web-browser.js?v=20261123-bidi"></script>
 <script src="assets/google-tools.js?v=20261123-bidi"></script>
@@ -244,6 +245,6 @@
   if (S) return S.boot(list);
   // idb.js didn't load: start the apps anyway (data stays in localStorage, as before).
   list.forEach(function (src) { var s = document.createElement("script"); s.src = src; s.async = false; document.body.appendChild(s); });
-})(["assets/chat.js?v=20261206-biz", "assets/dev.js?v=20261201-agent"]);</script>
+})(["assets/chat.js?v=20261207-plan", "assets/dev.js?v=20261201-agent"]);</script>
 </body>
 </html>

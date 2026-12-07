@@ -23,7 +23,7 @@ function cookie(req, name) {
   return null;
 }
 
-export async function handleChat(req, { env, ip, bump, run = null }) {
+export async function handleChat(req, { env, ip, bump, run = null, account = null }) {
   if (req.method !== "POST") return err(405, "Use POST.", "method");
   // A cloud run (Fizz Code in the user's sandbox) has no page origin; it proves itself with its sealed run token.
   if (!run && req.headers.get("origin") !== new URL(req.url).origin) return err(403, "Not allowed.", "origin");
@@ -51,6 +51,19 @@ export async function handleChat(req, { env, ip, bump, run = null }) {
   const day = new Date().toISOString().slice(0, 10);
   try {
     if (own) throw "skip"; // the user's own key: their provider's limits apply
+    if (account) {
+      // A signed-in RanEddie ID: the plan's daily allowance, then credits.
+      if (!(await bump(`${day}/acct/${account.uid}`, account.limit))) {
+        if (!(await account.spend())) {
+          const msg = account.plan === "free"
+            ? `You've used today's ${account.limit} free Fizz messages. Upgrade to Pro or buy credits in Settings → Plan, or come back tomorrow.`
+            : `You've used today's ${account.limit} messages on your plan. Buy credits in Settings → Plan to keep going, or come back tomorrow.`;
+          return err(429, msg, "quota");
+        }
+        headers.set("X-Fizz-Paid-With", "credits");
+      }
+      throw "skip";
+    }
     const okUser = await bump(run ? `${day}/run/${run.u}` : `${day}/u/${uid}`, limit);
     const okIp = okUser && (await bump(`${day}/ip/${ip || "unknown"}`, limit * 3));
     if (!okUser || !okIp) return err(429, `You've used today's ${limit} free Fizz messages. Connect your own OpenRouter account in Settings to keep going, or come back tomorrow.`, "quota");

@@ -191,7 +191,8 @@
   async function fetchWithTransientRetry(url, init) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const response = await fetch(url, init);
-      if (attempt === 0 && RETRYABLE_HTTP.has(response.status) && !init.signal?.aborted) {
+      // Fizz AI's own 429 is the daily allowance, not a hiccup: retrying won't help.
+      if (attempt === 0 && RETRYABLE_HTTP.has(response.status) && !(response.status === 429 && String(url).startsWith("/api/ai/chat")) && !init.signal?.aborted) {
         try { await response.body?.cancel(); } catch {}
         await retryDelay(900, init.signal);
         continue;
@@ -325,6 +326,7 @@
         url.includes("api.together.xyz") ? "Together AI" :
         url.includes("/api/ai/chat") ? "Fizz AI" : "The selected AI provider";
       if (res.status === 404 && url.startsWith("/api/ai/chat")) msg = "Fizz AI isn't available on this deployment. Check the Vercel deployment and AI environment variables.";
+      else if (res.status === 429 && code === "quota") { /* the server's message says what to do */ }
       else if (res.status === 429) msg = `${providerName} is rate-limiting requests. Fizz retried once; wait a moment or choose another model.`;
       else if (res.status === 402) msg = `${providerName} reports a billing or credit limit. Check the provider account and usage limits.`;
       else if ((res.status === 401 || res.status === 403) && !url.startsWith("/api/ai/chat")) msg = `${providerName} rejected the API key or access to this model. Check the key and model permissions in Settings → AI.`;
@@ -469,7 +471,9 @@
       if (!url.endsWith("/chat/completions")) url += "/chat/completions";
       return streamOpenAI(url, { Authorization: `Bearer ${provider.key}`, ...(provider.headers || {}) }, { model: provider.model, stream: true, messages: [{ role: "system", content: system }, ...history.map(toOpenAI)] }, signal, onText);
     }
-    return streamOpenAI("/api/ai/chat", {}, { system, messages: history.map(toOpenAI), ...temp }, signal, onText);
+    // Signed in: the account's plan decides the daily allowance (then credits), in every Fizz app.
+    const ridToken = window.FIZZ?.auth?.rid?.() ? await window.FIZZ?.rid?.token?.().catch(() => null) : null;
+    return streamOpenAI("/api/ai/chat", ridToken ? { Authorization: `Bearer ${ridToken}` } : {}, { system, messages: history.map(toOpenAI), ...temp }, signal, onText);
   }
 
   function providerLabel(settings, product = "chat") {

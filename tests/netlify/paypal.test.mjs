@@ -30,6 +30,7 @@ globalThis.fetch = async (url, init = {}) => {
     return ok({ ...subs[id], links: [{ rel: "approve", href: `https://www.sandbox.paypal.com/webapps/billing/subscriptions?ba_token=${id}` }] }, 201);
   }
   let m;
+  if ((m = path.match(/^\/v1\/billing\/subscriptions\/(.+)\/cancel$/))) { subs[m[1]].status = "CANCELLED"; return new Response(null, { status: 204 }); }
   if ((m = path.match(/^\/v1\/billing\/subscriptions\/(.+)$/))) return subs[m[1]] ? ok(subs[m[1]]) : ok({ name: "RESOURCE_NOT_FOUND" }, 404);
   if (path === "/v2/checkout/orders") {
     const id = `ORDER${++n}AB`;
@@ -125,6 +126,66 @@ Object.assign(subs[bizSub], { status: "ACTIVE", billing_info: { next_billing_tim
 await paypal.confirmReturn(O, { subscriptionId: bizSub }, { setPromotion: biz.setPromotion });
 const m = await biz.match("bakery");
 assert.equal(m[0]?.sponsored, true, "promoted after paying");
+
+// ---------- one plan at a time: Pro → Supreme cancels the Pro subscription; old events never undo it ----------
+await assert.rejects(paypal.checkout(U, "pro", { origin, back: "/chat.html" }), /already have Fizz Pro/, "no paying twice for the same plan");
+r = await paypal.checkout(U, "supreme", { origin, back: "/chat.html" });
+const supId = new URL(r.url).searchParams.get("ba_token");
+Object.assign(subs[supId], { status: "ACTIVE", start_time: new Date(Date.now() + 1000).toISOString(), billing_info: { next_billing_time: future } });
+await paypal.confirmReturn(U, { subscriptionId: supId });
+assert.equal(await planOf(U), "supreme");
+assert.equal(subs[subId].status, "CANCELLED", "the old Pro subscription was cancelled at PayPal");
+await hook({ id: "WH-EVT-9", event_type: "BILLING.SUBSCRIPTION.CANCELLED", resource: { id: subId } });
+assert.equal(await planOf(U), "supreme", "the old plan's cancellation doesn't touch the new one");
+// Cancelling from Fizz's settings: PayPal stops renewing, Supreme stays until the paid month ends.
+r = await paypal.cancel(U, {});
+assert.equal(subs[supId].status, "CANCELLED");
+assert.equal(await planOf(U), "supreme");
+const rec = await billing.planRecord(U);
+assert.equal(rec.status, "CANCELLED");
+assert.equal(rec.renews, null);
+await assert.rejects(paypal.cancel(O, {}), /no PayPal subscription/, "nothing to cancel for someone without one");
+// After cancelling, the same plan can be bought again.
+await paypal.checkout(U, "supreme", { origin, back: "/chat.html" });
+// History: what was bought, newest first, each once.
+const h = await paypal.history(U);
+assert.ok(h.some((x) => x.kind === "credits" && x.amount === 10), "the credits purchase");
+assert.ok(h.some((x) => x.kind === "subscription" && x.product === "supreme"));
+assert.ok(h.some((x) => x.kind === "cancel"));
+assert.equal(h.filter((x) => x.kind === "subscription" && x.product === "pro").length, 1, "each purchase is listed once");
+// Business promotions are listed and can be cancelled too.
+const promos = await paypal.promotions(O);
+assert.equal(promos[shop.id].sub, bizSub);
+await paypal.cancel(O, { businessId: shop.id }, { setPromotion: biz.setPromotion });
+assert.equal(subs[bizSub].status, "CANCELLED");
+assert.equal((await biz.match("bakery"))[0]?.sponsored, true, "still promoted until the paid month ends");
+
+// ---------- daily allowance by plan, then credits ----------
+const plans = await import("../../netlify/lib/plans.mjs");
+assert.equal(plans.dailyLimit("free"), 50);
+assert.equal(plans.dailyLimit("pro"), 500);
+assert.ok(plans.dailyLimit("supreme") > plans.dailyLimit("pro"));
+const { handleChat } = await import("../../netlify/lib/ai-chat-core.mjs");
+const { quotaCounter } = await import("../../netlify/lib/kv.mjs");
+const C = "user_chatter";
+await kv.redis([["SET", `fizz:u:${C}:credits`, "3"]]);
+const account = { uid: C, plan: "free", limit: 2, spend: () => billing.spendCredits(C, 2) };
+const chatEnv = (n) => ({ OPENROUTER_KEY: "k" })[n];
+const ask = () => handleChat(new Request("https://fizz.test/api/ai/chat", { method: "POST", headers: { origin: "https://fizz.test" }, body: JSON.stringify({ messages: [{ role: "user", content: "hi" }] }) }), { env: chatEnv, ip: "1.1.1.1", bump: quotaCounter(), account });
+const realFetch = globalThis.fetch;
+globalThis.fetch = async () => new Response("data: [DONE]\n\n", { status: 200, headers: { "content-type": "text/event-stream" } });
+assert.equal((await ask()).status, 200);
+assert.equal((await ask()).status, 200);
+assert.equal(await billing.credits(C), 3, "within the allowance: no credits used");
+const third = await ask();
+assert.equal(third.status, 200, "over the allowance: paid with credits");
+assert.equal(await billing.credits(C), 1);
+const fourth = await ask();
+assert.equal(fourth.status, 429, "no allowance and not enough credits");
+assert.match((await fourth.json()).error.message, /Upgrade to Pro or buy credits/);
+assert.equal(await billing.credits(C), 1, "a refused message costs nothing");
+assert.equal(await billing.usedToday(C), 4);
+globalThis.fetch = realFetch;
 
 // ---------- unconfigured ----------
 delete process.env.PAYPAL_WEBHOOK_ID;
